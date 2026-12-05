@@ -15,23 +15,36 @@ what it would do.
 export MVXVEST_NETWORK=mainnet
 pnpm tsx src/mainnet.ts status                                  # read only
 MVXVEST_MAINNET_GO=yes pnpm tsx src/mainnet.ts deploy           # then pause, collections, noburn,
-                                                                # display, unpause
+                                                                # display
 MVXVEST_MAINNET_GO=yes MVXVEST_MULTISIG=erd1... MVXVEST_MULTISIG_CONFIRM=<last 6> \
-  pnpm tsx src/mainnet.ts handover                              # then sweep
+  pnpm tsx src/mainnet.ts handover                              # then sweep; the multisig votes
+                                                                # the fees and unpause
 ```
 
 The key is in `~/.config/mvxvest/mainnet/deployer.pem` (mode 600, never in the
-repo). Its only job ends with the sweep.
+repo). Its only job ends with the sweep. Until the hand-over that one key owns
+an upgradeable contract, so the contract stays paused until the multisig owns
+it: no vesting is ever created under a single key.
+
+Whether the contract is deployed is read from the chain, at `MAINNET_CONTRACT`
+in `scripts/src/lib.ts`: the one place where the owner tools take the mainnet
+contract from. A copy of mvxvest empties it before its own deploy and then
+sets it to its own address ([README](../README.md#running-your-own-copy)). The
+state file git ignores only records transactions; a dry run writes nothing.
 
 ## 1. Build
 
 ```sh
+rm -rf /tmp/multiversx_sc_meta_builder
 sc-meta reproducible-build build --docker-image multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963 \
   --project . --contract mvxvest --no-docker-interactive --no-docker-tty --overwrite
 cat output-docker/mvxvest/mvxvest.codehash.txt
+rm -rf /tmp/multiversx_sc_meta_builder
 ```
 
 The image is v12.0.0, named by its digest: a tag can be moved and a moved tag would give every signer the same other bytes. Deploy only `output-docker/mvxvest/mvxvest.wasm`. Record the code hash.
+
+The build keeps the crates it downloads and compiles in `/tmp/multiversx_sc_meta_builder`, a folder every project built with the same tool on the machine shares and nothing empties. A build of any other contract (a fork sent for an opinion, a look-alike) runs its own build script there and can change those files. The same command then prints another code hash for this repository without a warning. So the folder is removed before the build, which then starts from nothing, as well as after it, which leaves nothing behind (sixth audit, A6-PRO-03). CI builds on a fresh runner and prints the hash in its step "Reproducible build matches a known mainnet code hash": compare yours with it, never with another signer's message.
 
 ## 2. Deploy, then pause creation
 
@@ -74,11 +87,18 @@ explorer shows them. Call `setKeyDisplay(Claim, metadata, png, svg)` and the
 same for `Cancel`, PNG first. A new image gets a new file name (as
 `claim-key-2.png` did), because wallets cache by URL.
 
-## 6. Fee, then open
+## 6. Hand over, then open
 
-`setFee` (at most 1 EGLD; see DECISIONS #10 for the fee agreed for after the
-next upgrade; until then creating is free), then `unpauseCreation`. Run the
-acceptance flow with small amounts before announcing anything.
+Hand the contract to the multisig while creation is still paused
+(`mainnet.ts handover`): until then the deployer's one key can replace the code.
+The tool refuses a multisig that is upgradeable and not its own owner, because
+whoever owns it can replace its code whatever its board thinks. Then the
+multisig votes `setFee` (at most 1 EGLD) and `setTokenFee` (at most 200 basis
+points, 2%); then it opens creation by a vote: `multisig.ts propose unpause`. Run
+the acceptance flow with small amounts before announcing anything.
+
+The launch of 12 Oct 2026 opened creation before the hand-over, on the same
+day; the tool refused the other order then.
 
 ## Owner actions through the multisig (rehearsed on devnet, 13 Oct 2026)
 
@@ -94,16 +114,22 @@ export MVXVEST_NETWORK=mainnet MVXVEST_MULTISIG=erd1qqqqqqqqqqqqqpgqe7jmywfkh74c
 MVXVEST_FROM=<board member> pnpm tsx src/multisig.ts propose pause   # or unpause, fee <egld>, claimfees,
                                                                       # display <Claim|Cancel> <png> <svg>,
                                                                       # recover-bounced <id> <kind> <to>,
-                                                                      # recover-surplus <token> <to>
+                                                                      # recover-surplus <token> <to> <amount>
 MVXVEST_FROM=<board member> pnpm tsx src/multisig.ts propose-upgrade <source erd1>
-pnpm tsx src/multisig.ts status            # board, quorum, pending actions and their signatures
+pnpm tsx src/multisig.ts status            # owner, board, quorum, every pending action and its signatures
 MVXVEST_FROM=<another member> pnpm tsx src/multisig.ts sign <id>
 MVXVEST_FROM=<any member> pnpm tsx src/multisig.ts perform <id>
+MVXVEST_FROM=<a member who signed> pnpm tsx src/multisig.ts unsign <id>   # take a signature back
+MVXVEST_FROM=<any member> pnpm tsx src/multisig.ts discard <id>           # once no signature is left
 ```
 
-On mainnet the contract's address is in `scripts/src/lib.ts`: no state file is needed for this. One that names another contract stops the tool. A local file must not decide what "the vesting contract" means for a signer.
+**A proposal never lapses.** It keeps its proposer's signature until it is carried out or discarded, so with 2 of 3 one more signer carries it out at any later time, also after the second signer declined it. Any proposal that will not be carried out is therefore withdrawn at once: each member who signed it runs `unsign <id>`, then any member runs `discard <id>`. The multisig refuses to discard an action that still carries a valid signature; `discard` says so before anything is sent. `status` lists every pending action, however old.
 
-`sign` and `perform` read the chain and refuse what the contract would refuse, because a failed perform uses the action up: a recipient that is the zero address or the contract, a token that is not an identifier, a key the contract does not hold, an amount above the surplus or a surplus of 0. A read that fails refuses too.
+On mainnet the contract's address is in `scripts/src/lib.ts`: no state file is needed for this. One that names another contract stops the tool. A local file must not decide what "the vesting contract" means for a signer. The tool reads the contract's owner from the chain and refuses to propose, sign or perform through any other multisig, naming the owner; `status` prints the owner as read.
+
+`sign` and `perform` read the chain and refuse what the contract would refuse, because a perform that fails in the contract's shard uses the action up: a recipient that is the zero address or the contract, a token that is not an identifier, a key the contract does not hold, an amount above the surplus or a surplus of 0. A read that fails refuses too.
+
+**Owner actions stay asynchronous calls** (`proposeAsyncCall`, as the tool proposes them) **or upgrades from source.** Since VM hardening v1 (3 Dec 2026) a transfer and execute into another shard pays 1,000 gas for every byte of its call data after the gas it forwards (mx-chain-vm-go v1.5.54, `TransferValueExecuteWithTypedArgs`). The multisig forwards all but 300,000 gas, so such an action with more than about 300 bytes of call data fails whatever its gas. The tool refuses that kind of action.
 
 What the devnet rehearsal established. The devnet contract is owned by a 2-of-2 multisig with the same code, in another shard, like mainnet; see [scripts/src/devnet-multisig.ts](../scripts/src/devnet-multisig.ts).
 
@@ -116,13 +142,15 @@ What the devnet rehearsal established. The devnet contract is owned by a 2-of-2 
 | upgrade from source | done: same code hash, still upgradeable, readable, not payable; 459 vestings intact | 7.5M + 106M + 5M (about 5 times too much: see below) |
 
 mvxsafe's own devnet rehearsal measured further on 13 Oct 2026 (its docs list the transactions):
-- **An upgrade from source** used 8,264,045 gas in the contract's shard for the 26,540-byte release (about 300 gas a byte). Performs of 23.3M and 25.3M worked.
+- **An upgrade from source** used 8,264,045 gas in the contract's shard for the 26,540-byte release (about 300 gas a byte). Performs of 23.3M and 25.3M worked then, before VM hardening v1.
 - **The callback** came back with 6,458,200 gas; a perform with 5M for it ran out.
 
-`scripts/src/multisig.ts` now budgets 7M for the callback and (300 × the source's bytes + 1M) × 1.2 for an upgrade.
+**Since VM hardening v1** (mainnet epoch 2313, 3 Dec 2026; devnet epoch 7040) the multisig also pays 1,000 gas for each byte of its call's data past the first 256, before the call leaves its shard (sixth audit, A6-PRO-01). An upgrade's data is `upgradeContract@<the code in hex>@0500`: 16 + 2 × the code's bytes + 5. For version 4's 29,464 bytes that is 58,949 bytes and 58,693,000 gas, more than twice the whole budget of before. The owner calls' data stays under 256 bytes and pays nothing. Rehearsed on devnet on 5 Dec 2026: see [Version 4 re-installed on devnet](#version-4-re-installed-on-devnet-5-dec-2026).
+
+`scripts/src/multisig.ts` budgets a perform as 7.5M for the multisig's own part, plus 1,000 × (the call's data bytes − 256) for that data, plus the call's need (for an upgrade (300 × the source's bytes + 1M) × 1.2), plus 7M for the callback. For version 4's upgrade: 7,500,000 + 58,693,000 + 11,807,040 + 7,000,000 = 85,000,040.
 
 Rules that follow from it:
-- **A failed `perform` uses up the action**, which must then be proposed and signed again. The tool's gas budget has three parts: the multisig's own share, the call's measured need times 1.2 and **7M for the callback**.
+- **Where a `perform` fails decides what is left.** One that fails in the multisig's shard, for example "not enough gas" before its call leaves, is undone whole: the action keeps its signatures and can be performed again with more gas. One that fails in the contract's shard (the call runs out of gas there or the contract refuses it) uses the action up: it must be proposed and signed again. The tool's gas budget has four parts: the multisig's own share, the call's data, the call's measured need times 1.2 and **7M for the callback**.
 - **The network cannot simulate `performAction`** when its call goes to another shard ("no async context found"). That is why `perform` uses the measured budget instead of a simulation. `propose` and `sign` are simulated (×1.2, plus 50,000 for a guarded wallet).
 - **An upgrade needs a source**: the new reproducible build, deployed in the **multisig's shard** (shard 1 on mainnet), because `performAction` reads the code there. Check that the source's code hash on chain equals the build's before proposing (`stage` does this on devnet). Then `proposeSCUpgradeFromSource@<contract>@@<source>@0500`. The metadata must be `0500` (upgradeable, readable, not payable): anything else changes the contract for good.
 - **Deploys are charged their whole gas limit** (devnet multisig 96M of 96M, source 105.5M of 105.5M, mainnet 150M of 150M). Simulate them and keep the margin small.
@@ -200,7 +228,7 @@ Before step 3, mvxsafe.io must run the card fixed in mvxsafe PR #3 (merge and de
    - the source is not upgradeable and is in shard 1.
 
    An upgrade only ever comes as an `SCUpgradeFromSource` action. A plain call to `upgradeContract` or `ChangeOwnerAddress` is refused. `multisig.ts sign` and `perform` decode the action, say it in words and refuse anything else.
-5. **Perform.** Version 2's upgrade used 118.5M, the mainnet floor until an upgrade had been measured there. It measured the same as devnet, so later upgrades get the measured budget (about 25M for this size). If the perform fails, the action is used up: propose and sign it again.
+5. **Perform.** Version 2's upgrade used 118.5M, the mainnet floor until an upgrade had been measured there. It measured the same as devnet, so later upgrades got the measured budget (about 25M for this size until VM hardening v1 of 3 Dec 2026). If the perform fails in the contract's shard, the action is used up: propose and sign it again.
 6. **Verify on chain:**
    - the contract's code hash is the release hash;
    - the metadata is 0500 and the owner is still the multisig;
@@ -227,7 +255,7 @@ Carried out on 22 Oct 2026, every step (MAINNET.md, "Version 3"). Every step on 
 2. **Deploy the source** with mvxsafe.io's "Deploy a source" from a shard 1 wallet (erd1u05m…gw5esx, as for version 2): the release's `mvxvest.wasm`, not upgradeable, no arguments. Read back `/accounts/<source>?fields=codeHash,shard,isUpgradeable`: the release hash, shard 1, not upgradeable. A deploy is charged its whole gas limit: simulate it.
 3. **Propose the upgrade** in mvxsafe.io (`proposeSCUpgradeFromSource@<contract>@@<source>@0500`). From a terminal the same is `MVXVEST_EXPECT_HASH=<release> pnpm tsx src/multisig.ts propose-upgrade <source>`.
 4. **Each signer checks, then signs:** the target is `erd1…gmllsu`, the metadata stays 0500, the source's hash is green against the pasted release hash, the source is not upgradeable and is in shard 1. Each signer derives the release hash alone, on their own build or from CI's printed hash on the tagged commit, never from the other signer's message.
-5. **Perform** with the measured budget: 7.5M for the multisig, about 11.8M for the upgrade of 29,327 bytes and 7M for the callback, about 26M in all (version 2 used 8.50M for its upgrade). A failed perform uses the action up.
+5. **Perform** with the measured budget: 7.5M for the multisig, about 11.8M for the upgrade of 29,327 bytes and 7M for the callback, about 26M in all (version 2 used 8.50M for its upgrade). A perform that fails in the contract's shard uses the action up. That budget held until VM hardening v1 of 3 Dec 2026; since then an upgrade's perform also pays for its call data, about 85M for this size (see [Owner actions](#owner-actions-through-the-multisig-rehearsed-on-devnet-13-oct-2026)).
 6. **Verify on chain:** the code hash is the release's; the owner is still the multisig, the contract upgradeable, readable and not payable; `getLimits` 49/32, `getTokenFee` 10, `getFee` 10^17, `isCreationPaused` false; `getVesting(1)` and `getVesting(2)` unchanged; `getTokenTotals` and `getSurplus` unchanged for FOXSY-5d5f3e and EGLD, `getDeficit` 0 for both; `isKeyStamping` true; `getClaimKeyStatus(1)` equals `getVesting(1)`. Record the transactions in MAINNET.md and the date in CHANGELOG.md.
 7. **The first stamp on mainnet.** Mainnet's one live claim key (vesting #1) is fully vested, so its next claim pays the rest and burns it: no stamp. Create a small vesting of a few minutes for a wallet in another shard than the contract's (shard 0), claim it once before the end and read `/nfts/VESTKEY-f56bea-<nonce>` and the holder's own copy (`/accounts/<holder>/nfts?identifiers=...`): the name ends `, <p>% claimed`, the attributes `;claimed:<units>`, the URIs are the two mvxvest.io images, the creator is the contract. If that claim fails on the stamp, vote `setKeyStamping` off (`pnpm tsx src/multisig.ts propose stamping off`, about 19M to perform, like a fee vote): claims then work as in version 2 while the cause is found.
 8. **Afterwards:** remove version 2's hash from both configs and deploy the sites again; README and CONTRACT_SPEC say version 3 is live.
@@ -264,7 +292,7 @@ Carried out on 1 Nov 2026 (MAINNET.md, "Version 4"). Every step on mainnet needs
 
 1. **The site comes first.** Mainnet's config lists both hashes, so `./deploy.sh mainnet` passes before the vote and the site shows no banner after it. The site's bounce handling works on both versions.
 2. **Deploy the source** from a shard 1 wallet: the release's `mvxvest.wasm`, not upgradeable, no arguments. About 117M gas, charged in full, about 0.09 EGLD.
-3. **Propose, check, sign, perform** as for version 3: target `erd1…gmllsu`, metadata 0500, source hash green, source not upgradeable, shard 1. Perform budget about 26.3M.
+3. **Propose, check, sign, perform** as for version 3: target `erd1…gmllsu`, metadata 0500, source hash green, source not upgradeable, shard 1. Perform budget about 26.3M, enough on 1 Nov 2026. Since VM hardening v1 (3 Dec 2026) the same upgrade needs 85,000,040: see [Version 4 re-installed on devnet](#version-4-re-installed-on-devnet-5-dec-2026).
 4. **Verify on chain:** the code hash is the release's; the owner is still the multisig, the contract upgradeable, readable and not payable; `getLimits` 49/32, `getTokenFee` 10, `getFee` 10^17, `isCreationPaused` false, `isKeyStamping` true; `getVesting` 1 to 3 unchanged; `getSurplus` and `getDeficit` 0 for each token held.
 5. **A first claim:** claim a small vesting from a wallet in another shard than the contract's. Read that the payout and the key came in separate transfers.
 6. **Afterwards:** remove version 3's hash from mainnet's config and deploy the site again; README, CONTRACT_SPEC, CHANGELOG and MAINNET say version 4 is live.
@@ -281,6 +309,26 @@ The upgrade to version 4 went end to end through mvxvest's devnet contract and i
 | Perform | `a48e9a4b03192d41157e46f93a70657c474a1658a7c91235e9a1505ba6829022` | 26.31M (7.5M + 11.81M + 7M) |
 
 The same run also returned a bounced key and a surplus through the multisig (actions #16 and #17, 24.5M each) and collected the accrued fees (action #19, 20.5M).
+
+## Version 4 re-installed on devnet (5 Dec 2026)
+
+VM hardening v1 went live on mainnet on 3 Dec 2026 (epoch 2313) and on devnet at epoch 7040. Since then the multisig pays for the data of the call it makes, so an upgrade's perform needs about 85M gas, not the 26.3M of 1 Nov (sixth audit, A6-PRO-01). This was rehearsed through mvxvest's devnet contract and its 2 of 2 multisig by installing the same version 4 code again, from the source of 1 Nov (`erd1qqqqqqqqqqqqqpgqcfhcd6tf2wcvnmqawl8y5yvacn4hk0j6erks8cu833`, 29,464 bytes, code hash `0e9ebff7…04246`, not upgradeable, shard 1). Nothing changed: only the gas was measured. As on 1 Nov the devnet "owner" key proposed and the "holder" key signed and performed, with `MVXVEST_EXPECT_HASH` set to the release hash.
+
+| Step | Transaction | Gas |
+|---|---|---|
+| Propose the upgrade (action #22) | `99813445af93f5f1caae324951c4ed3f8b33b0edff0d5077d648b1342a2c1289` | 5,211,843 of 6,254,212 |
+| Sign | `f4d103ef239bdb92dfd9cd30186bef475d2d63471a2e62bfa81a64a412561cbd` | 4,142,089 of 4,970,508 |
+| Perform with the old budget (the tool as audited, at ea6ca29) | `32ae70b67e3fb0a27e9e349b44c81f3008f30578d4c85e997f559cdad4eee017` | **failed "not enough gas" in the multisig**: 26,307,040 of 26,307,040. Action #22 kept both signatures |
+| Perform with the fixed tool | `99db1c8f38325c19857cd518ab8073aefb80a7c8785907d344bd7670eae73048` | done: 85,000,040 (7.5M + 58.693M for the data + 11.81M + 7M), charged in full as on 1 Nov |
+
+What the second perform measured:
+- the multisig's own part used 64,336,864 gas: 58,693,000 for the 58,949 bytes of call data and 5,643,864 for the rest (5,707,458 on 1 Nov);
+- it sent the upgrade to the contract's shard with 20,663,176 gas, 6,458,200 of them held for the callback;
+- the upgrade used 9,141,245 there, the same as on 1 Nov;
+- the callback came back with 11,521,931 gas and used 3,425,018;
+- the call reported success to the multisig (`@00`). Unlike on 1 Nov, when new code was installed, the API lists no `SCUpgrade` event for it; the code hash is the same either way.
+
+The least that works is therefore about 79.9M (64.34M + 6.46M + 9.14M); the tool's 85.0M is 1.06 times that. A limit between the multisig's need and that least would pass the multisig and fail in the contract's shard, which uses the action up. After the upgrade the contract's code hash is still `0e9ebff7…04246`; it is upgradeable, readable and not payable; the multisig still owns it. The four transactions cost 0.0017 xEGLD.
 
 ## Upgrades
 
@@ -311,7 +359,7 @@ Who does what when something goes wrong after the announcement. Sebastian decide
 4. **Build the release** with the [reproducible build](#1-build) of the commit that is merged and tagged. A plain `sc-meta all build` gives another hash.
 5. **List both hashes on the site first.** Add the new hash to `contractCodeHashes` in both configs next to the old one and run `./deploy.sh mainnet`: the site must list both before the vote. Otherwise every visitor sees the red banner when the upgrade lands.
 6. **Deploy the source** in shard 1, the multisig's shard: not upgradeable, no arguments.
-7. **Propose and vote:** `MVXVEST_EXPECT_HASH=<release hash> pnpm tsx src/multisig.ts propose-upgrade <source>`, then `sign <id>`, then `perform <id>` with the same variable set. Two signers, each deriving the release hash alone, on their own build or from CI's printed hash on the tagged commit, never from the other signer's message.
+7. **Propose and vote:** `MVXVEST_EXPECT_HASH=<release hash> pnpm tsx src/multisig.ts propose-upgrade <source>`, then `sign <id>`, then `perform <id>` with the same variable set. Two signers, each deriving the release hash alone, on their own build or from CI's printed hash on the tagged commit, never from the other signer's message. Send the perform with the gas the tool prints: since VM hardening v1 it includes 1,000 gas for each byte of the upgrade's call data past the first 256, about 85M for version 4's size ([measured on devnet](#version-4-re-installed-on-devnet-5-dec-2026)). A perform that fails in the multisig, for example "not enough gas" before the call leaves, keeps the action and its signatures: perform it again with the printed gas. One that fails in the contract's shard uses the action up: propose and sign it again.
 8. **Verify on chain** as step 6 of [that runbook](#version-3-on-mainnet-the-runbook) says, record it in MAINNET.md and CHANGELOG.md, remove the old hash and deploy the site again.
 9. **Tell holders** once the fix is live (at once if they must act): what happened, whether any funds were touched, what was changed, whether they need to do anything and how to check the code hash themselves. Name the release hash and the transactions. Say that nobody will ever ask for a key or a signature. A published advisory on this repository is the record; the site and the project's channels point to it.
 
@@ -319,14 +367,20 @@ If the site itself is at fault and not the contract, the fix is a site deploy. A
 
 A rollback can be refused: `OLD_COMMIT=1` skips only the check for the tip of main, so the old commit must still pass today's `pnpm audit` and its config must list the hash the network runs. Never weaken a gate to get past it. Instead revert the bad change in a new commit on main (it keeps today's overrides and hash list) and run `./deploy.sh mainnet` from the tip. Until that is live, tell holders not to sign from the site.
 
-**A stuck key or a bounced payout.** In another shard than the contract, a payout is refused by a wallet frozen for the token and by a smart contract that cannot receive. Since version 4 only the refused token comes back and a wallet keeps its key: that takes one vote. A smart contract that cannot receive refuses its key as well, which takes a second vote. Under version 3, until 1 Nov 2026, the key came back with the payout, since one transfer carried both. The contract then holds what came back and nobody but the owner can send it on.
+**A stuck key or a bounced payout.** In another shard than the contract, a payout is refused by a wallet frozen for the token and by a smart contract that cannot receive. Since version 4 only the refused token comes back and a wallet keeps its key: that takes one vote. A smart contract that cannot receive refuses its key as well, which takes a second vote. Under version 3, until 1 Nov 2026, the key came back with the payout, since one transfer carried both. The contract then holds what came back and nobody but the owner can send it on. Nobody is ever asked for recovery words, a seed or a key; the team never sends anything to sign.
 
-1. **The holder reaches the team** through a private report on the repository's Security tab (**Report a vulnerability**) or an issue at https://github.com/foxsyai/mvxvest/issues if nothing about it is sensitive. They give the vesting's id and the transaction. No key, seed or signature is ever needed.
+1. **The holder reaches the team** through a private report on the repository's Security tab (**Report a vulnerability**) or an issue at https://github.com/foxsyai/mvxvest/issues if nothing about it is sensitive. They give the vesting's id and the transaction. No key, seed or recovery words are ever needed. A request is not proof that its writer controls the address it names: anyone can read a bounce on the explorer and write first, also under the holder's own issue.
 2. **Establish whose it is from the events.** Read the transaction that bounced on the explorer: its events name the vesting, the key or the amount and the address it was going to. A key may have been sold: the holder at the time of the transaction is whom it belongs to, not always the vesting's beneficiary or creator. A surplus may have two owners when two payouts bounced: `getSurplus` gives the total and the events give each share.
-3. **Give a recipient that can receive:** a wallet of theirs that is not frozen for the token. The zero address and the contract itself are refused.
+3. **The recipient is the address the events name,** once it can receive again: the issuer unfroze it or the contract was made payable. Another recipient is voted only on proof from the address the events name: a transaction sent from that address that names the vesting's id and the new recipient, for example 0 EGLD to itself with both in the data field. For a smart contract the transaction is sent by the contract or by its owner on chain. The holder sends it alone from their own wallet: it needs no key, seed or recovery words from anyone else. Each signer reads that transaction on the explorer alone. Without it the key or the payout waits until that address can receive. The zero address and the contract itself are refused.
 4. **Vote it:**
    - a key: `propose recover-bounced <id> <Claim|Cancel> <erd1 to>`;
-   - tokens: `propose recover-surplus <token> <erd1 to> [amount]`, in the token's smallest units. With two owners, one vote each with its amount.
+   - tokens: `propose recover-surplus <token> <erd1 to> <amount>`, in the token's smallest units, the amount the events show. The tool asks for the amount: without one the call would send the whole surplus, every bounced payout of that token. With two owners, one vote each with its amount.
 
-   The second signer reads the events alone before signing. `sign` says whom the key was made for and warns when the recipient differs; for a surplus it prints the surplus next to the recipient. It refuses a key the contract does not hold and an amount above the surplus: a failed perform uses the action up.
+   The second signer reads the events alone before signing. `sign` says whom the key was made for and warns when the recipient differs; for a surplus it prints the surplus next to the recipient. It refuses a key the contract does not hold and an amount above the surplus: a failed perform in the contract's shard uses the action up. A proposal the second signer declines does not lapse: each member who signed it runs `unsign <id>`, then any member runs `discard <id>`, at once.
 5. **Record it** in MAINNET.md with the transactions.
+
+**A copy of the site, a look-alike collection or a fake new version.** Anyone can copy the site, issue keys that look like mvxvest's or announce a "new contract" or an "airdrop" in mvxvest's name. None of it touches the contract, but it can lead a holder to sign away a key or funds. Sebastian decides what is said.
+
+1. **Check it** against what is real: the site at https://mvxvest.io (devnet at https://devnet.mvxvest.io), the contract `erd1…gmllsu` and its two collections `VESTKEY-f56bea` and `VESTCANCEL-ae94f5` ([MAINNET.md](MAINNET.md); `getClaimKeyCollection` and `getCancelKeyCollection` on chain). Every version so far was an upgrade of that same address by a vote, listed in CHANGELOG.md: no holder ever had to move a key or funds for one.
+2. **Report it** where it lives: a look-alike domain to its registrar and to its host (the abuse contacts of the domain's WHOIS record); a look-alike collection to each marketplace that lists it and to MultiversX; a fake account or post to the platform that carries it. Keep the links and the times.
+3. **Tell holders** on the project's channels and in a pinned issue on this repository: which site, collection or account is not mvxvest; the one real site, contract and collections; that mvxvest never asks for recovery words, a key or a signature in a message. A holder who already signed something for it reports it privately (the Security tab) with the transaction.
