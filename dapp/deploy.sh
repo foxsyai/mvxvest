@@ -94,9 +94,16 @@ pnpm audit --prod --audit-level=high ||
 # node_modules holds hard links into pnpm's store, which every project on this
 # machine shares: a file changed in place changes there too. --force then links
 # it again. Only this compares what is installed with the hashes taken when
-# each package was unpacked (A6-RED-07).
-pnpm store status ||
-  { echo "REFUSING: pnpm store status says installed packages differ from what was unpacked. Something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
+# each package was unpacked (A6-RED-07). It is told the store node_modules was
+# linked from, as node_modules/.modules.yaml records it. After the install
+# above that is the store pnpm uses here; named, it is also right for a tree
+# linked from another disk, as in the deploy gate tests, where pnpm would look
+# for a store on the clone's own disk.
+store_dir=()
+linked_from="$(sed -n 's/^storeDir: //p' node_modules/.modules.yaml 2>/dev/null || true)"
+[ -z "$linked_from" ] || store_dir=(--store-dir "$linked_from")
+pnpm store status "${store_dir[@]}" ||
+  { echo "REFUSING: pnpm store status did not pass (above): installed packages differ from what was unpacked, or it could not check them. If they differ, something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
 
 # The site must know the code its network runs, or every visitor gets the red
 # banner. CI checks the same, but a maintainer's merge can skip CI (fifth audit,
