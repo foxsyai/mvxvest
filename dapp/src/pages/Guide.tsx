@@ -160,7 +160,11 @@ const Fact = ({
 /**
  * How every contract's address starts in hexadecimal: 8 zero bytes and the VM
  * type. A Ledger Flex shows at least 16 characters past it on a claim of one
- * key; a Nano S Plus or X ends inside it (ledger_check_guide_device_view.test.tsx).
+ * key. A Nano S Plus or X shows 45 characters of the data by the MultiversX
+ * app's source (64 in base64, "..." over the last four; not seen on a device):
+ * one key ends before the contract, several keys and a token's vesting 4
+ * characters past this (ledger_check_guide_device_view.test.tsx, sixth audit
+ * A6-SGN-01).
  */
 const CONTRACT_HEX_COMMON = '00000000000000000500';
 
@@ -234,16 +238,18 @@ const Verify = () =>
         @01@ and then the contract. The key&apos;s number never starts with 00.
         For several keys and for a vesting of a token that pays the EGLD fee the
         contract comes right after MultiESDTNFTTransfer@. What the screen shows
-        of the contract must match the start of the form above. On a Nano S Plus
-        or a Nano X one key&apos;s data ends inside the zeros every contract
-        starts with; there the site&apos;s address is the check that counts. On
-        any other Ledger a claim shows at least{' '}
+        of the contract must match the start of the form above. By the
+        MultiversX app&apos;s code, a Nano S Plus or a Nano X shows too little
+        of the contract, for one key, several keys and a token&apos;s vesting
+        alike: there the site&apos;s address is the check that counts. On any
+        other Ledger a claim shows at least{' '}
         <span className='font-mono break-all text-ink'>
           {Address.newFromBech32(contractAddress)
             .toHex()
             .slice(0, CONTRACT_HEX_COMMON.length + 16)}
         </span>{' '}
-        there; if it does not, do not sign.
+        there; if it does not, do not sign. A cancel must show these characters
+        too; if it shows fewer, do not sign.
       </p>
     </Card>
   ) : null;
