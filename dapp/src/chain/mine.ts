@@ -66,16 +66,20 @@ export const createdVestings = async (
 /**
  * Vestings whose cancel key `address` holds although it did not create them
  * (a key sent on to a treasury, a multisig, a new owner), newest first: each
- * cancel key held that is not one of `known` is looked up by its nonce.
+ * cancel key held that is not one of `known` is looked up by its nonce, the
+ * newest `limit` of them (one read each; the page lists more on request and
+ * says how many it holds, sixth audit A6-KEY-04). `newestNonce` lets the read
+ * of the keys get past the API's window (keysHeld).
  */
 export const cancelKeysOfOthers = async (
   address: string,
   cancelCollection: string,
   known: Vesting[],
-  limit = 100
+  limit = 100,
+  newestNonce?: number | (() => Promise<number>)
 ): Promise<Vesting[]> => {
   const mine = new Set(known.map((v) => v.cancelNonce));
-  const others = (await keysHeld(address, cancelCollection))
+  const others = (await keysHeld(address, cancelCollection, newestNonce))
     .filter((nonce) => !mine.has(nonce))
     .slice(-limit);
   const ids: number[] = [];
