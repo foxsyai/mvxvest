@@ -6,7 +6,8 @@
 //    from the network's own simulation. A transaction the contract would refuse
 //    fails here, with the contract's reason, before the wallet is opened; a
 //    simulation that could not run is thrown, never called a refusal.
-// 2. send(): one wallet prompt for all of them, sent in nonce order, tracked.
+// 2. send(): one wallet prompt for all of them; the wallet's answer is posted
+//    only if it is the transactions asked; sent in nonce order, tracked.
 //
 // Gas: the simulation's figure times 1.2, at most 600M. A limit far above what
 // is used is charged in full ("too much gas provided"), as devnet showed.
@@ -305,8 +306,52 @@ const sendOne = async (
 };
 
 /**
+ * What the wallet's answer changed in what was asked, in words; null when
+ * nothing. A wallet signs: it adds the signature, may set the version and
+ * options a Ledger signs with and the guardian with its signature; sdk-dapp
+ * may move a nonce before it asks (review3_send). Who sends, to whom, how
+ * much, what it does and on which chain it may not change, nor how many
+ * there are or their order: an answer that is not the wallet's could
+ * otherwise be posted and reported as what was reviewed (sixth audit,
+ * A6-SGN-03).
+ */
+const answerProblem = (asked: Transaction[], answer: unknown[]) => {
+  if (answer.length !== asked.length)
+    return `${answer.length} transaction${answer.length === 1 ? '' : 's'} where ${asked.length} ${asked.length === 1 ? 'was' : 'were'} asked`;
+  for (const [index, mine] of asked.entries()) {
+    const which =
+      asked.length === 1 ? 'the transaction' : `transaction ${index + 1}`;
+    const theirs = answer[index] as Transaction;
+    let changed: string | null;
+    try {
+      changed =
+        theirs.sender.toBech32() !== mine.sender.toBech32()
+          ? 'another sender'
+          : theirs.receiver.toBech32() !== mine.receiver.toBech32()
+            ? 'another receiver'
+            : BigInt(theirs.value) !== mine.value
+              ? 'another amount'
+              : Buffer.compare(
+                    Buffer.from(theirs.data),
+                    Buffer.from(mine.data)
+                  ) !== 0
+                ? 'other data'
+                : String(theirs.chainID) !== String(mine.chainID)
+                  ? 'another chain'
+                  : null;
+    } catch {
+      return `${which} in a form that cannot be read`;
+    }
+    if (changed) return `${which} with ${changed} than the one shown`;
+  }
+  return null;
+};
+
+/**
  * One wallet prompt for every transaction, then sent one at a time in nonce
- * order and tracked. Rejects when the wallet refuses or when not even the first
+ * order and tracked. The wallet's answer must be the transactions asked
+ * (answerProblem); otherwise nothing is posted. Rejects when the wallet
+ * refuses, when its answer is not what was asked or when not even the first
  * transaction reached the network; when some did, it resolves with their
  * hashes and says where it stopped, so nothing sent is ever reported as lost
  * (and nothing is offered twice).
@@ -323,6 +368,13 @@ export const send = async (
   // (main audit D3).
   if (signed.length === 0)
     throw new Error('the wallet returned no signed transaction');
+  const changed = answerProblem(transactions, signed);
+  if (changed) {
+    // sdk-dapp moved its stored nonce forward when the wallet signed; none
+    // of them was sent.
+    setAccountNonce(Number(transactions[0].nonce));
+    throw new Error(`the wallet handed back ${changed}, so nothing was sent`);
+  }
   const sent: any[] = [];
   const unconfirmed: string[] = [];
   let stopped: Sent['stopped'];
