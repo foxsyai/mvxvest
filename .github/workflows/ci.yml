@@ -6,7 +6,8 @@
 # The pull request's code runs here under the plain pull_request event: GitHub's sandbox for it, with no secret and
 # a read-only token. The result reaches main as the commit status "mvxvest/ci", posted by the checks GitHub App
 # from report-ci.yml, which runs from main and never sees this code. A pull request that changes this file, or
-# anything else in .github/ or scripts/ci/, fails the agent review: the maintainer checks such a change by hand.
+# anything else in .github/, scripts/ci/ or the release tools and key (scripts/release/, release-key.pub), fails
+# the agent review: the maintainer checks such a change by hand.
 # A run started by any other label fails unless merge-check is on the pull request (a skipped job would count as
 # passed), and a commit pushed after the run has no result: add merge-check again.
 name: CI
@@ -170,8 +171,16 @@ jobs:
         run: pnpm typecheck
       - name: Tests
         run: pnpm test
-      - name: Build (devnet)
-        run: pnpm build-devnet
+      # Both sites as a signed release builds them, then every file's sha256: the second builder. The release tool
+      # refuses to sign when its own list for the same commit differs from the last line printed here, "site files
+      # sha256: <hash>" (docs/RELEASING.md; ops audit of 5 Dec 2026, section 9). On a push to main the build is of
+      # that commit; on a pull request it is GitHub's merge commit, which no release names.
+      - name: Build both sites and print every file's hash
+        run: |
+          rm -rf ../site && mkdir -p ../site
+          pnpm build-devnet && mv build ../site/devnet
+          pnpm build-mainnet && mv build ../site/mainnet
+          node ../scripts/release/release.mjs list ../site
       # deploy.sh ships only the commit it names: it runs the real script of this commit in a throwaway clone, with a
       # file written, a commit made and a tracked symbolic link while it runs (sixth audit, A6-OPS-05 and A6-OPS-06).
       # rsync, ssh and curl are stand-ins that only record, origin is a local copy and this job holds no key, so it
@@ -217,6 +226,12 @@ jobs:
           cp ../dapp/src/vesting/mvxvest.abi.json ../contracts/vesting/output/mvxvest.abi.json
       - name: Tests
         run: pnpm test
+      # The signed releases' tools with plain Node and nothing installed, as anyone who checks a release runs them:
+      # tampered sites, chains and manifests; the key forms; signing on a terminal; deploy.sh with a release, run in
+      # a throwaway clone with rsync, ssh and curl stood in for. Every key is a throwaway made by the test.
+      - name: The signed release tools
+        working-directory: .
+        run: node --test scripts/release/tests/*.test.mjs
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for.
       - name: The release path, the workflows, the server's policy and the runbook
