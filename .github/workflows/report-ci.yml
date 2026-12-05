@@ -24,14 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: checks
-    # Reads which pull requests a commit belongs to (below); writes nothing.
+    # Reads which pull requests a commit belongs to and, for a head in a fork, the .github folder of main and of
+    # that head (below); writes nothing.
     permissions:
       pull-requests: read
+      contents: read
     steps:
       # A pull request run counts only when it was a pull request INTO main: a run of a pull request into another
       # branch tests that branch's copy of ci.yml, while its result would land on the same head commit. GitHub
-      # names the run's pull request when the head is in this repository; for a fork it names none, and then an
-      # open pull request into main must have exactly this head.
+      # names the run's pull request when the head is in this repository; for a fork it names none. Then an
+      # open pull request into main must have exactly this head; that head must also carry main's .github.
       - name: The run belongs to a pull request into main
         if: ${{ github.event.workflow_run.event == 'pull_request' }}
         env:
@@ -47,8 +49,22 @@ jobs:
             # before the run ended) nothing vouches for the run (third review of PR #5).
             echo "::error::this CI run of a branch of this repository names no pull request into main"; exit 1
           else
-            n=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq "[.[] | select(.state == \"open\" and .base.ref == \"main\" and .head.sha == \"$SHA\")] | length")
+            # Asked of this repository, commits/<sha>/pulls answers an empty list for a commit that lives in a fork
+            # (sixth audit, A6-OPS-03; mvxsafe's FIN-OPS-08), so no pull request from a fork ever got mvxvest/ci.
+            # The list of open pull requests into main does name it: match the head commit and its repository.
+            n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate \
+              --jq ".[] | select(.head.sha == \"$SHA\" and .head.repo.full_name == \"$HEAD_REPO\") | .number" | wc -l)
             [[ "$n" -ge 1 ]] || { echo "::error::no open pull request into main has this head"; exit 1; }
+            # Not enough on its own: the event does not say which pull request a fork's run was for; the same
+            # head can also be offered to another branch of this repository, whose merge with it may carry that
+            # branch's ci.yml. So the head must carry main's .github (every file, compared by its hash): its pull
+            # request into main then ran main's ci.yml, which runs only for pull requests into main. A head
+            # behind main's .github is updated to main first.
+            github_of() { gh api "repos/$GITHUB_REPOSITORY/contents/.github?ref=$1" --jq '[.[] | "\(.name) \(.sha)"] | sort | join(",")'; }
+            main_github=$(github_of main) || main_github=""
+            head_github=$(github_of "$SHA") || head_github=""
+            [[ -n "$main_github" && "$head_github" == "$main_github" ]] ||
+              { echo "::error::the head's .github is not main's: update the branch to main, then add merge-check again"; exit 1; }
           fi
 
       - name: The App's token, for commit statuses only

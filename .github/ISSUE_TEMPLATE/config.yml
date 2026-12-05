@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security hole privately
+    url: https://github.com/foxsyai/mvxvest/security/advisories/new
+    about: Never in a public issue. Only the maintainers see a private report.
+  - name: Questions and a chat
+    url: https://t.me/foxsyai
+    about: The community on Telegram. Nobody from the team writes to you first or sends you to another site to connect your wallet; nobody asks for recovery words, keys or a signature. The only sites are mvxvest.io and devnet.mvxvest.io.

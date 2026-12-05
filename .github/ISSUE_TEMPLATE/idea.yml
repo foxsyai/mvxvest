@@ -1,0 +1,22 @@
+name: Suggest an idea
+description: Something mvxvest could do better or do next.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping mvxvest get better.
+
+        **This page is public. Never paste your recovery words, a private key, a PEM or keystore file or a password here.** Nobody from mvxvest will ever ask for them or send you anything to sign. Nobody from the team writes to you first or sends you to another site to connect your wallet. The only sites are mvxvest.io and devnet.mvxvest.io.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What you would like mvxvest to do and how it would help your project or the people you vest tokens for.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else (optional)
+      description: An example, a screenshot or how you do it today.

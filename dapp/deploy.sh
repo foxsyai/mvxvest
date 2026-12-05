@@ -5,8 +5,10 @@
 #   ./deploy.sh mainnet    # mainnet build  -> https://mvxvest.io (ask Sebastian first)
 #
 # The network is always named: a bare ./deploy.sh used to mean mainnet.
-# What it refuses is proven by scripts/ci/audit5_ops_deploy_gates.mjs, which runs
-# this script in a throwaway clone with rsync, ssh and curl stood in for.
+# What it refuses is proven by scripts/ci/audit5_ops_deploy_gates.mjs and
+# scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs, which run this script in a
+# throwaway clone with rsync, ssh and curl stood in for. The lockfile and the
+# store: scripts/src/audit6_redteam_A6-RED-01.test.ts and A6-RED-07.test.ts.
 #
 # The droplet serves about ten other sites from the same nginx. This script only
 # writes /var/www/mvxvest.io or /var/www/devnet.mvxvest.io and never touches the
@@ -37,7 +39,34 @@ fi
 # untracked file in dapp/ (Vite copies all of public/ into the build) or in the
 # nginx file (the build writes its content policy into the page: sixth audit,
 # A6-FRK-07); a commit that origin/main already contains.
-[ -z "$(git status --porcelain --untracked-files=all -- . :/scripts/server/nginx-mvxvest.io.conf)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- . :/scripts/server/nginx-mvxvest.io.conf; exit 1; }
+#
+# The commit is read once, here; everything below is held to it. The gates
+# on the working copy run now and again right after the build: the install, the
+# audit, the tests and the build take minutes. A file written or a commit made
+# in that time used to ship under this commit's name (sixth audit, A6-OPS-05).
+COMMIT="$(git rev-parse HEAD)"
+tree_gates() {
+  [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
+    { echo "REFUSING: the commit changed while this script ran ($(git rev-parse --short HEAD), not ${COMMIT:0:7})."; exit 1; }
+  [ -z "$(git status --porcelain --untracked-files=all -- . :/scripts/server/nginx-mvxvest.io.conf)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- . :/scripts/server/nginx-mvxvest.io.conf; exit 1; }
+  # git status does not list what .gitignore hides. Vite copies all of public/ as
+  # it is, so a *.pem there shipped under a clean commit's name (OPZ-01), and it
+  # reads .env.production.local, whose NODE_ENV turns the build into a development
+  # build (OPZ-07). Nothing git ignores may sit here but what is known to be
+  # generated. The list is per directory, so node_modules is one line.
+  stray="$(git ls-files --others --ignored --exclude-standard --directory | grep -vE '^(node_modules|build|coverage)/?$|^src/config/index\.ts$' || true)"
+  [ -z "$stray" ] || { echo "REFUSING: files git ignores would ship or change the build:"; echo "$stray" | sed 's/^/  /'; exit 1; }
+  # Nor is git status told about a tracked file flagged skip-worktree or
+  # assume-unchanged, which then ships changed (OPZ-01).
+  flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
+  [ -z "$flagged" ] || { echo "REFUSING: files hidden from git status (skip-worktree or assume-unchanged):"; echo "$flagged" | sed 's/^/  /'; exit 1; }
+  # A tracked symbolic link passes every check above, while Vite copies what it
+  # points to: a file of this machine, outside the repository (sixth audit,
+  # A6-OPS-06). dapp/ has none.
+  links="$(git ls-files -s -- . | grep '^120000' || true)"
+  [ -z "$links" ] || { echo "REFUSING: tracked symbolic links, whose targets would ship:"; echo "$links" | sed 's/^/  /'; exit 1; }
+}
+tree_gates
 git fetch -q origin main
 git merge-base --is-ancestor HEAD origin/main ||
   { echo "REFUSING: $(git rev-parse --short HEAD) is not on origin/main. Push it first."; exit 1; }
@@ -46,25 +75,36 @@ git merge-base --is-ancestor HEAD origin/main ||
 # commit only on purpose (fifth audit, OPZ-01 and VSD-07; mvxsafe's OPX-02).
 [ "${OLD_COMMIT:-}" = 1 ] || [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
   { echo "REFUSING: $(git rev-parse --short HEAD) is behind origin/main ($(git rev-parse --short origin/main)). Pull first, or OLD_COMMIT=1 to ship an older commit on purpose."; exit 1; }
-# git status does not list what .gitignore hides. Vite copies all of public/ as
-# it is, so a *.pem there shipped under a clean commit's name (OPZ-01), and it
-# reads .env.production.local, whose NODE_ENV turns the build into a development
-# build (OPZ-07). Nothing git ignores may sit here but what is known to be
-# generated. The list is per directory, so node_modules is one line.
-stray="$(git ls-files --others --ignored --exclude-standard --directory | grep -vE '^(node_modules|build|coverage)/?$|^src/config/index\.ts$' || true)"
-[ -z "$stray" ] || { echo "REFUSING: files git ignores would ship or change the build:"; echo "$stray" | sed 's/^/  /'; exit 1; }
-# Nor is git status told about a tracked file flagged skip-worktree or
-# assume-unchanged, which then ships changed (OPZ-01).
-flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
-[ -z "$flagged" ] || { echo "REFUSING: files hidden from git status (skip-worktree or assume-unchanged):"; echo "$flagged" | sed 's/^/  /'; exit 1; }
-
 # Exactly the locked dependencies, and nothing ships that fails its tests, run
 # against the network's own config.
-pnpm install --frozen-lockfile
+#
+# Every package from the registry by its name, version and integrity: a lock
+# entry with its own download address (tarball:) or a git source is fetched
+# from there by a frozen install, checked only against the integrity written
+# beside it (sixth audit, A6-RED-01).
+bash "$HERE/../scripts/ci/lockfile_sources.sh" pnpm-lock.yaml || exit 1
+# --force links every package again from the store: a frozen install leaves a
+# file changed in node_modules as it is, since the tree looks up to date (sixth
+# audit, A6-RED-07). It also installs the optional packages of other systems;
+# the build is the same, byte for byte.
+pnpm install --frozen-lockfile --force
 # No high advisory with a fix in what ships; pnpm-workspace.yaml lists the
 # overrides (OPZ-01).
 pnpm audit --prod --audit-level=high ||
   { echo "REFUSING: pnpm audit found a high advisory in what ships."; exit 1; }
+# node_modules holds hard links into pnpm's store, which every project on this
+# machine shares: a file changed in place changes there too. --force then links
+# it again. Only this compares what is installed with the hashes taken when
+# each package was unpacked (A6-RED-07). It is told the store node_modules was
+# linked from, as node_modules/.modules.yaml records it. After the install
+# above that is the store pnpm uses here; named, it is also right for a tree
+# linked from another disk, as in the deploy gate tests, where pnpm would look
+# for a store on the clone's own disk.
+store_dir=()
+linked_from="$(sed -n 's/^storeDir: //p' node_modules/.modules.yaml 2>/dev/null || true)"
+[ -z "$linked_from" ] || store_dir=(--store-dir "$linked_from")
+pnpm store status "${store_dir[@]}" ||
+  { echo "REFUSING: pnpm store status did not pass (above): either installed packages differ from what was unpacked or it could not check them. If they differ, something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
 
 # The site must know the code its network runs, or every visitor gets the red
 # banner. CI checks the same, but a maintainer's merge can skip CI (fifth audit,
@@ -102,11 +142,13 @@ pnpm -s exec jest --bail=0 --silent
 echo "Building for $NETWORK..."
 pnpm "build-$NETWORK"
 
+# The working copy is still what the gates saw at the start (A6-OPS-05).
+tree_gates
+
 # The bundle has to say, twice and independently, that it is what we are about
 # to publish: the marker the build writes from its config, and the network that
 # was actually compiled into the code. A "mainnet" build used to be able to
 # carry devnet when its steps raced (ops audit OPS-01 and OPS-03, 7 Oct 2026).
-COMMIT="$(git rev-parse HEAD)"
 read -r built_commit built_network < build/version.txt || true
 [ "${built_network:-}" = "$NETWORK" ] ||
   { echo "REFUSING: build/ says it is a '${built_network:-}' build, not $NETWORK."; exit 1; }
