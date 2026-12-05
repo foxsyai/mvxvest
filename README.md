@@ -17,12 +17,13 @@ Status:
   claim in separate transfers, so a token that cannot reach a wallet comes back
   alone. A claim key's name shows what has been claimed and whether it can be
   cancelled (since version 3).
-- **Audited five times** by Claude Fable 5.1, in adversarial reviews:
+- **Audited six times** by Claude Fable 5.1, in adversarial reviews:
   [first audit](docs/reviews/2026-10-13-fable-audit.md),
   [second audit](docs/reviews/2026-10-14-fable-audit-v2.md),
   [third audit](docs/reviews/2026-10-14-fable-audit-3.md) (what changed after the second),
   [fourth audit](docs/reviews/2026-10-21-fable-audit-4.md) (the whole system again),
-  [fifth audit](docs/reviews/2026-11-01-fable-audit-5.md) (everything, before the announcement).
+  [fifth audit](docs/reviews/2026-11-01-fable-audit-5.md) (everything, before the announcement),
+  [sixth audit](docs/reviews/2026-12-05-fable-audit-6.md) (theft, copies and forks, before the announcement).
 - **Not yet announced.** The source has been public since 14 Oct 2026.
 - **Security:** report vulnerabilities privately, as [SECURITY.md](SECURITY.md)
   describes.
