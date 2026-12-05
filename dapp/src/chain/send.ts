@@ -11,6 +11,8 @@
 //
 // Gas: the simulation's figure times 1.2, at most 600M. A limit far above what
 // is used is charged in full ("too much gas provided"), as devnet showed.
+// Where the estimate cannot follow a transaction ("nil vm output"), the
+// network's simulation runs instead, from a measured budget (fitBySimulation).
 
 import {
   Address,
@@ -104,6 +106,125 @@ const couldNotCheck = (failure: unknown) => {
 };
 
 /**
+ * The cost estimate could not follow a result of the transaction into another
+ * shard, so it says nothing about it. An EGLD creation pays the contract's
+ * share to its owner, in another shard, as a plain transfer; no VM runs for
+ * that there. The gateway hands back the node's "nil vm output" as its
+ * whole answer (sixth audit, A6-PRO-02). The contract itself ran: a refusal of
+ * its own comes back in its words, from any shard (devnet, 5 Dec 2026: "user
+ * error: payment must equal the vested total plus the fee"). Only these words;
+ * anything else stays a refusal.
+ */
+const estimateCouldNotFollow = (failure: unknown) =>
+  /\bnil vm output\b/i.test(messageOf(failure));
+
+/**
+ * Where the search starts when a transaction carries no measured budget: one
+ * plain `create` on version 4 (12,447,517 gas, devnet simulation of 5 Dec
+ * 2026, sixth audit).
+ */
+const MEASURED_CREATE_GAS = 12_450_000n;
+/** The least gas the network accepts for any transaction. */
+const MIN_GAS = 50_000n;
+/** Most simulations one transaction may take (two or three, as a rule). */
+const SEARCH_PROBES = 16;
+
+type Run = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Whether the network's simulation runs `transaction` with `gasLimit` gas.
+ * In one shard it answers one result; across shards one for each: both
+ * must succeed. An answer without a status is thrown: it never means yes.
+ */
+const runsWith = async (
+  transaction: Transaction,
+  gasLimit: bigint
+): Promise<Run> => {
+  const probe = Transaction.newFromPlainObject(transaction.toPlainObject());
+  probe.gasLimit = gasLimit;
+  // Not checked (checkSignature=false); filled as sdk-core fills them for
+  // the estimate.
+  if (!probe.signature.length) probe.signature = new Uint8Array(64);
+  if (!probe.guardian.isEmpty() && !probe.guardianSignature.length)
+    probe.guardianSignature = new Uint8Array(64);
+  const answer: any = await networkProvider.simulateTransaction(probe);
+  const raw = answer?.raw ?? {};
+  const parts: any[] =
+    typeof raw.status === 'string'
+      ? [raw]
+      : [raw.senderShard, raw.receiverShard].filter(Boolean);
+  if (
+    parts.length === 0 ||
+    parts.some((part) => typeof part?.status !== 'string')
+  )
+    throw new SimulationDidNotRun(
+      'the network could not check this right now (its simulation gave no result). Nothing was sent: check again'
+    );
+  const failed = parts.find((part) => part.status !== 'success');
+  return failed
+    ? {
+        ok: false,
+        reason: String(failed.failReason || failed.status).slice(0, 300)
+      }
+    : { ok: true };
+};
+
+/**
+ * The gas limit for a transaction the estimate cannot follow, from the
+ * network's simulation, run first with `start` (the site's own measurement).
+ * - It runs: a quarter less each time, until a budget does not.
+ * - It fails: a quarter more, then the cap; what fails even at `cap` is
+ *   refused, in the network's words (the simulation says "user error" for a
+ *   refusal and for gas that runs out alike). Otherwise the gap between what
+ *   failed and what ran is halved until they are a quarter apart.
+ * The need lies between the last budget that failed and the one that ran,
+ * so the limit, a fifth above the one that ran, is at least 1.2 and at most
+ * about 1.5 times the need. Usually two runs; a refusal takes three.
+ */
+const fitBySimulation = async (
+  start: bigint,
+  cap: bigint,
+  runs: (budget: bigint) => Promise<Run>
+): Promise<{ limit: bigint } | { refused: string }> => {
+  let ran: bigint | undefined;
+  let failed: bigint | undefined;
+  let reason = '';
+  let probes = 0;
+  const run = async (budget: bigint) => {
+    probes++;
+    const outcome = await runs(budget);
+    if (outcome.ok) ran = budget;
+    else {
+      failed = budget;
+      reason = outcome.reason;
+    }
+    return outcome.ok;
+  };
+  let budget = start < MIN_GAS ? MIN_GAS : start > cap ? cap : start;
+  if (await run(budget)) {
+    while (failed === undefined && probes < SEARCH_PROBES) {
+      budget = (budget * 4n) / 5n;
+      if (budget < MIN_GAS) break;
+      await run(budget);
+    }
+  } else {
+    if (budget < cap) {
+      budget = (budget * 5n) / 4n;
+      await run(budget > cap ? cap : budget);
+    }
+    if (ran === undefined && failed! < cap) await run(cap);
+    if (ran === undefined)
+      return {
+        refused: `the network's simulation does not run it, even with ${cap.toLocaleString('en-US')} gas (${reason || 'no reason given'})`
+      };
+    while (ran * 4n > failed! * 5n && probes < SEARCH_PROBES)
+      await run((ran + failed!) / 2n);
+  }
+  const limit = (ran! * 6n) / 5n;
+  return { limit: limit > cap ? cap : limit };
+};
+
+/**
  * Nonces, guardian and gas for `transactions`, each checked by the network's
  * simulation. `firstNonce` overrides the account's nonce when transactions of
  * this sender are still pending (a resend of the rest of a batch).
@@ -137,12 +258,13 @@ export const prepare = async (
   const problems: (string | null)[] = [];
 
   /** The network's answer, asked again while the simulation did not run. */
-  const simulate = async (transaction: Transaction) => {
+  const ask = async <T>(
+    transaction: Transaction,
+    question: () => Promise<T>
+  ): Promise<T> => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return BigInt(
-          (await networkProvider.estimateTransactionCost(transaction)).gasLimit
-        );
+        return await question();
       } catch (failure) {
         if (!didNotRun(failure)) throw failure;
         if (attempt >= SIMULATION_TRIES) throw couldNotCheck(failure);
@@ -155,8 +277,16 @@ export const prepare = async (
       }
     }
   };
+  const simulate = (transaction: Transaction) =>
+    ask(transaction, async () =>
+      BigInt(
+        (await networkProvider.estimateTransactionCost(transaction)).gasLimit
+      )
+    );
 
   for (const transaction of transactions) {
+    // What the builder measured, where the estimate cannot say (A6-PRO-02).
+    const measured = transaction.gasLimit;
     // Simulated one by one with the account's nonce: each transaction of a
     // batch stands on its own.
     transaction.nonce = accountNonce;
@@ -180,7 +310,20 @@ export const prepare = async (
       }
     } catch (failure) {
       if (failure instanceof SimulationDidNotRun) throw failure;
-      problems.push(simulationReason(failure));
+      if (estimateCouldNotFollow(failure)) {
+        try {
+          const fit = await fitBySimulation(
+            measured > 0n ? measured : MEASURED_CREATE_GAS,
+            cap,
+            (budget) => ask(transaction, () => runsWith(transaction, budget))
+          );
+          if ('limit' in fit) transaction.gasLimit = fit.limit;
+          problems.push('limit' in fit ? null : fit.refused);
+        } catch (refusal) {
+          if (refusal instanceof SimulationDidNotRun) throw refusal;
+          problems.push(simulationReason(refusal));
+        }
+      } else problems.push(simulationReason(failure));
     }
     if (guardian) transaction.gasLimit += GUARDED_EXTRA_GAS;
   }

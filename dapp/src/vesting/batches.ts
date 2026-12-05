@@ -41,6 +41,28 @@ export const gasPerVesting = (cancelable: boolean, tranches: number) =>
   (cancelable ? 8_500_000 : 5_700_000) +
   Math.ceil(1.15 * (362_400 * tranches + 5_216 * tranches * tranches));
 
+/**
+ * Gas for one plain `create` on version 4 that is not a vesting's own: the
+ * measured whole (12,447,517 gas, devnet simulation of 5 Dec 2026, sixth
+ * audit) less one plain vesting of gasPerVesting.
+ */
+const CREATE_BASE_GAS = 6_750_000;
+
+/**
+ * About the gas a creation of `count` vestings needs, from the measurements
+ * above: within about a tenth of the devnet figures for one plain, one
+ * cancelable, one of 120 tranches, 49 plain and 32 cancelable. Only a start:
+ * the network's estimate sets the limit. Where it cannot (an EGLD creation
+ * from another shard than the owner's, A6-PRO-02), its simulation does,
+ * starting here.
+ */
+export const creationGas = (
+  count: number,
+  cancelable: boolean,
+  tranches: number
+): bigint =>
+  BigInt(CREATE_BASE_GAS + count * gasPerVesting(cancelable, tranches));
+
 /** Most vestings of this shape one transaction can carry. */
 export const maxPerBatch = (
   cancelable: boolean,
