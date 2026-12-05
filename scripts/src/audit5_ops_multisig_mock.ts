@@ -264,7 +264,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     // Otherwise the vesting contract holds no key at all: nothing bounced.
     return json([]);
   }
-  if (url.includes(`/accounts/${MVXVEST}`)) return json({ shard: 0, codeHash: Buffer.from(RELEASE_HASH, "hex").toString("base64") });
+  // The multisig owns the vesting contract, as on both networks: the tool reads it (sixth audit, A6-FRK-04).
+  if (url.includes(`/accounts/${MVXVEST}`)) return json({ shard: 0, codeHash: Buffer.from(RELEASE_HASH, "hex").toString("base64"), ownerAddress: MULTISIG });
   if (url.includes(`/accounts/${SOURCE}`)) {
     // The source holds the release's bytes (a made-up 29,327-byte code whose hash the label matches is
     // not needed: the metadata cases are refused before the hash is compared).

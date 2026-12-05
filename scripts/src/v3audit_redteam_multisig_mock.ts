@@ -58,6 +58,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       isUpgradeable: false,
     });
   }
+  // The multisig owns the vesting contract, as on both networks: the tool reads it (sixth audit, A6-FRK-04).
+  if (url.endsWith(`/accounts/${MVXVEST}`)) return json({ shard: 0, ownerAddress: MULTISIG });
   if (url.includes(`/accounts/${MULTISIG}`)) return json({ shard: 1 });
   if (url.includes("withGuardianInfo")) return json({ nonce: 7, isGuarded: false });
   return json({});
