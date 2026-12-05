@@ -65,11 +65,21 @@ flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
 # from there by a frozen install, checked only against the integrity written
 # beside it (sixth audit, A6-RED-01).
 bash "$HERE/../scripts/ci/lockfile_sources.sh" pnpm-lock.yaml || exit 1
-pnpm install --frozen-lockfile
+# --force links every package again from the store: a frozen install leaves a
+# file changed in node_modules as it is, since the tree looks up to date (sixth
+# audit, A6-RED-07). It also installs the optional packages of other systems;
+# the build is the same, byte for byte.
+pnpm install --frozen-lockfile --force
 # No high advisory with a fix in what ships; pnpm-workspace.yaml lists the
 # overrides (OPZ-01).
 pnpm audit --prod --audit-level=high ||
   { echo "REFUSING: pnpm audit found a high advisory in what ships."; exit 1; }
+# node_modules holds hard links into pnpm's store, which every project on this
+# machine shares: a file changed in place changes there too. --force then links
+# it again. Only this compares what is installed with the hashes taken when
+# each package was unpacked (A6-RED-07).
+pnpm store status ||
+  { echo "REFUSING: pnpm store status says installed packages differ from what was unpacked. Something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
 
 # The site must know the code its network runs, or every visitor gets the red
 # banner. CI checks the same, but a maintainer's merge can skip CI (fifth audit,
