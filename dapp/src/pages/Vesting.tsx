@@ -29,6 +29,7 @@ import {
   useDeficit,
   useKeyStamping,
   usePayoutCheck,
+  useReread,
   useSigningRecord,
   useToken
 } from 'hooks';
@@ -179,6 +180,28 @@ const VestingView = () => {
         .cancel(address, data.data!.collections.cancel, [v!.cancelNonce])
         .then((tx) => [tx]),
     [address, data.data, v]
+  );
+  // The figures go on following the chain while the page stays open: a buyer
+  // reads it right before paying, and a seller may have claimed meanwhile
+  // (sixth audit, A6-RED-05). The vesting and who holds its keys are asked
+  // anew; the history comes through the cache. Not while a signing panel is
+  // open: what it is about to sign must not change under it.
+  const collections = data.data?.collections;
+  useReread(
+    () => {
+      data.reload();
+      history.reload();
+    },
+    v && collections
+      ? [
+          `getVesting:[${v.id}]`,
+          `/nfts/${keyId(collections.claim, v.claimNonce)}`,
+          v.cancelNonce
+            ? `/nfts/${keyId(collections.cancel, v.cancelNonce)}`
+            : ''
+        ]
+      : [],
+    action !== null
   );
 
   if (data.error && !v) {
@@ -372,6 +395,12 @@ const VestingView = () => {
       )}
 
       <Card className='space-y-4'>
+        {Boolean(data.error) && (
+          <p className='text-xs text-warn'>
+            Could not read this vesting again just now: the figures below may be
+            out of date.
+          </p>
+        )}
         <Progress
           total={v.total}
           vested={v.vested}
