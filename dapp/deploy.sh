@@ -59,6 +59,12 @@ flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
 
 # Exactly the locked dependencies, and nothing ships that fails its tests, run
 # against the network's own config.
+#
+# Every package from the registry by its name, version and integrity: a lock
+# entry with its own download address (tarball:) or a git source is fetched
+# from there by a frozen install, checked only against the integrity written
+# beside it (sixth audit, A6-RED-01).
+bash "$HERE/../scripts/ci/lockfile_sources.sh" pnpm-lock.yaml || exit 1
 pnpm install --frozen-lockfile
 # No high advisory with a fix in what ships; pnpm-workspace.yaml lists the
 # overrides (OPZ-01).

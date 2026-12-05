@@ -261,7 +261,11 @@ jobs:
                script that could sign on mainnet without the owner's explicit go.
             4. Supply chain and CI: new dependencies, install scripts, workflow changes that could
                expose a secret or run untrusted code with one; the reproducible build and the code
-               hash checks.
+               hash checks. In a pnpm-lock.yaml, high: an entry whose resolution is more than its
+               integrity (a tarball: address, a git source or a local path), which a frozen install
+               fetches from there; and a change that the package.json change does not explain (a new
+               package, a new alias, another version). CI and deploy.sh refuse the first with
+               scripts/ci/lockfile_sources.sh; only a reader sees the second.
             5. Correctness defects with a concrete failure scenario (inputs, state, wrong outcome).
             6. Missing tests for a behaviour the change introduces or alters.
             Skip style, naming and formatting. Read the surrounding code before deciding a finding is
