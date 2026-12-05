@@ -140,6 +140,7 @@ original deployment only; they say nothing about a copy's settings, keys or serv
 | The contract | `contractAddress` in `dapp/src/config/config.mainnet.ts` and `config.devnet.ts`; `MAINNET_CONTRACT` in `scripts/src/lib.ts`, empty before your deploy, then your address |
 | Its code hashes and key collections | `contractCodeHashes` and `keyCollections` in the same configs |
 | The owner | `ownerMultisig`, `ownerQuorum`, `ownerSigners` and `ownerSignersDistinct` in the same configs |
+| The site's address | `siteHost` in the same configs (every page warns when it is served from another address); `HOSTS` in `dapp/src/contentPolicy.ts` and your host's server block in `scripts/server/nginx-mvxvest.io.conf`, whose content policy the build copies into each page |
 | Signing in with xPortal | `walletConnectV2ProjectId` in `dapp/src/config/sharedConfig.ts`: the original's WalletConnect project refuses any other site, so register your own |
 | Where your users report a problem | `GITHUB_REPO_URL` in `dapp/src/config/sharedConfig.ts` (the footer and the "open an issue" of a refused payout) and `dapp/public/.well-known/security.txt` |
 | The site's name | `dapp/index.html`, `dapp/src/chain/network.ts`, `dapp/src/components/shell/CodeCheck.tsx` and `dapp/src/pages/Guide.tsx` |
@@ -148,10 +149,12 @@ original deployment only; they say nothing about a copy's settings, keys or serv
 | The collections' names and tickers | `scripts/src/mainnet.ts` and `scripts/src/setup.ts` |
 | The key pictures | `dapp/public/nft`; the address they are served from in `scripts/src/mainnet.ts`, `scripts/src/setup.ts` and `scripts/src/display.ts` |
 
-**The headers come from the server, not from the build.** `scripts/server/nginx-mvxvest.io.conf` sends the
-Content-Security-Policy (with `frame-ancestors 'none'`), `X-Frame-Options: DENY` and the other headers that
-keep the site from being framed or loading scripts from elsewhere. A static host without them serves the
-same files without that protection: set the same headers on yours.
+**The headers.** The build copies the Content-Security-Policy of your host's block in
+`scripts/server/nginx-mvxvest.io.conf` into each page. The page also refuses to run inside another
+site's frame. The rest comes only from the server: `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
+`Strict-Transport-Security` and `Cache-Control: no-cache` for `/index.html` and `/version.txt`. On a static
+host, send the same headers as the nginx file.
 
 **Tell your copy apart:** another name, your own collection names and tickers (not `MvxVestClaimKey`,
 `VESTKEY`, `MvxVestCancelKey` or `VESTCANCEL`), your own pictures and your own domain. The name, the marks,
