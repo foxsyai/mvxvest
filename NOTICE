@@ -15,9 +15,21 @@ The site (dapp/) reuses the plumbing of mvxsafe (https://github.com/foxsyai/mvxs
 which began as a copy of the MultiversX dApp template, mx-template-dapp
 (https://github.com/multiversx/mx-template-dapp), licensed GPL-3.0-or-later.
 
+Compiled contracts in the repository, used only by the tests:
+- contracts/vesting/scenarios/v1/mvxvest-v1.wasm and contracts/vesting/scenarios/v3/mvxvest-v3.wasm:
+  mvxvest's own releases 1 and 3, the reproducible builds with code hashes
+  fd32f4e161653fe2f5c5b673dc8f2786d718a21f4ec25b663c365afcf5a67d32 and
+  65c689b9d0cefdc5e39e2d1f4e7110e0c3da787a8a56dbf163a3d59ce6e6101d (CHANGELOG.md).
+- contracts/vesting/scenarios/audit5/forwarder.wasm and contracts/vesting/scenarios/audit5/paymaster.wasm:
+  test contracts of the MultiversX VM, mx-chain-vm-go v1.5.21
+  (https://github.com/multiversx/mx-chain-vm-go, GPL-3.0), copied unchanged from
+  test/features/composability/forwarder and test/paymaster.
+
 Not covered by the licence:
 - dapp/src/assets/fonts: the Satoshi typeface by the Indian Type Foundry, from Fontshare
   (https://www.fontshare.com/fonts/satoshi), under the ITF Free Font License.
 - The names mvxvest and FOXSY and their marks (the fox head, the key images in dapp/public/nft and the
-  icons in dapp/public): all rights reserved by Foxsy AI. A fork is welcome under another name and with
-  its own images.
+  icons in dapp/public); the key collections' names and tickers (MvxVestClaimKey, VESTKEY,
+  MvxVestCancelKey, VESTCANCEL); the domain mvxvest.io: all rights reserved by Foxsy AI. A fork is
+  welcome under another name, with its own collection names, tickers, images and address. README.md,
+  "Running your own copy", lists what to change.

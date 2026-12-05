@@ -54,7 +54,8 @@ costs in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 - **Endpoints:** `create`, `createBatch` (up to 49 per transaction, 32 when cancelable), `claim`
   (one or many keys), `cancel` (one or many keys).
 - **Owner (a multisig):** issue the key collections, set how new keys look,
-  set the fees on new vestings (a share of each vesting in its own token, capped at 2% and sent to the multisig, plus a flat EGLD fee per vesting, capped at 1 EGLD), pause creation (never claims or cancels), collect fees and return keys or funds that bounced back. In the code as it stands it can never move locked funds. The contract is upgradeable by the multisig: an upgrade replaces the code.
+  turn off the stamp of claim keys (it changes what a key shows, never what it pays),
+  set the fees on new vestings (a share of each vesting in its own token, capped at 2% and sent to the multisig, plus a flat EGLD fee per vesting, capped at 1 EGLD), pause creation (never claims or cancels), collect fees and send on keys or funds that bounced back. In the code as it stands it can never move locked funds, with one exception: a claim key that bounced back goes to the address the multisig votes; that key claims the rest of its vesting. This is the one case in which a vesting can be redirected ([docs/DEPLOY.md](docs/DEPLOY.md#incident-runbook) says how the recipient is chosen). The contract is upgradeable by the multisig: an upgrade replaces the code.
 
 ## Build and test
 
@@ -85,19 +86,24 @@ What gets deployed is the reproducible build, made in the pinned Docker image
 so anyone can rebuild it and compare the code hash with the one on chain:
 
 ```sh
+rm -rf /tmp/multiversx_sc_meta_builder
 sc-meta reproducible-build build --docker-image multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963 \
   --project . --contract mvxvest --no-docker-interactive --no-docker-tty --overwrite
 cat output-docker/mvxvest/mvxvest.codehash.txt
+rm -rf /tmp/multiversx_sc_meta_builder
 ```
 
-The image is named by its digest (it is version v12.0.0): a tag can be moved and a moved tag would give every signer the same other bytes.
+The image is named by its digest (it is version v12.0.0): a tag can be moved and a moved tag would give every signer the same other bytes. The folder `/tmp/multiversx_sc_meta_builder` is shared by every build with this tool on the machine, so another project's build can change what this one compiles: it is removed before and after ([docs/DEPLOY.md](docs/DEPLOY.md#1-build)).
 
 ## Keys and secrets
 
 Never commit keys, PEM files, mnemonics or `.env` files. Devnet keys live in
-`~/.config/mvxvest/devnet/` (outside the repo, mode 600). Mainnet actions go
-through the multisig (mvxsafe), never through a key on a laptop. After cloning,
-enable the hook that refuses staged secrets:
+`~/.config/mvxvest/devnet/` (outside the repo, mode 600). On mainnet a
+single-purpose deployer key did the one-time deploy and setup of 12 Oct 2026
+and handed the contract to the multisig; that key was deleted the same day
+([docs/MAINNET.md](docs/MAINNET.md)). Every
+later mainnet action goes through the multisig (mvxsafe), never through a key
+on a laptop. After cloning, enable the hook that refuses staged secrets:
 
 ```sh
 git config core.hooksPath .githooks
@@ -105,10 +111,57 @@ git config core.hooksPath .githooks
 
 CI also scans the history with gitleaks, on main and on every merge candidate.
 
+## Running your own copy
+
+A copy is welcome under the licence. It is its own service: its own contract holding its users' money, its
+own owner, keys and fees. The audits in [docs/reviews/](docs/reviews/) cover this repository and the
+original deployment only; they say nothing about a copy's settings, keys or server.
+
+**What your users depend on:**
+- **The deploying wallet owns the contract until the hand-over,** and the contract is upgradeable: until
+  then that one key can replace the code and with it move everything locked. `scripts/src/mainnet.ts`
+  keeps creation paused, hands the contract to a multisig (`handover`) and only then does the multisig
+  open creation by a vote ([docs/DEPLOY.md](docs/DEPLOY.md)).
+- **Which multisig.** The owner tools speak the legacy mx-contracts-rs multisig, code hash
+  `f5658529c51ccc2985e8b2977374c909417ed07efb92b1deaf800137f5c25861` (mvxsafe's `multisig.wasm`). Before
+  the hand-over check its code hash on the explorer, its board and quorum (`getAllBoardMembers`,
+  `getQuorum`) and that it is its own owner or not upgradeable: whoever owns an upgradeable multisig can
+  replace its code whatever its board thinks. `mainnet.ts handover` refuses one that is upgradeable and
+  not its own owner.
+- **Fees and costs.** The owner sets the fees on new vestings, capped in the code at 2% of each vesting
+  in its own token and at 1 EGLD per vesting. Issuing each key collection costs 0.05 EGLD.
+- **The code.** Deploy only the reproducible build ([Build and test](#build-and-test)) and publish its
+  code hash, so that your users can rebuild it and compare it with the code hash on chain.
+
+**What to change, by name.** Each of these is the original's until you change it:
+
+| What | Where |
+|---|---|
+| The contract | `contractAddress` in `dapp/src/config/config.mainnet.ts` and `config.devnet.ts`; `MAINNET_CONTRACT` in `scripts/src/lib.ts`, empty before your deploy, then your address |
+| Its code hashes and key collections | `contractCodeHashes` and `keyCollections` in the same configs |
+| The owner | `ownerMultisig`, `ownerQuorum`, `ownerSigners` and `ownerSignersDistinct` in the same configs |
+| Signing in with xPortal | `walletConnectV2ProjectId` in `dapp/src/config/sharedConfig.ts`: the original's WalletConnect project refuses any other site, so register your own |
+| Where your users report a problem | `GITHUB_REPO_URL` in `dapp/src/config/sharedConfig.ts` (the footer and the "open an issue" of a refused payout) and `dapp/public/.well-known/security.txt` |
+| The site's name | `dapp/index.html`, `dapp/src/chain/network.ts`, `dapp/src/components/shell/CodeCheck.tsx` and `dapp/src/pages/Guide.tsx` |
+| The guide for beneficiaries | `dapp/docs/beneficiary-guide.html` and its PDF `dapp/public/mvxvest-for-beneficiaries.pdf`, which print the original's contract |
+| The server | `REMOTE`, `REMOTE_DIR` and the devnet folder in `dapp/deploy.sh` |
+| The collections' names and tickers | `scripts/src/mainnet.ts` and `scripts/src/setup.ts` |
+| The key pictures | `dapp/public/nft`; the address they are served from in `scripts/src/mainnet.ts`, `scripts/src/setup.ts` and `scripts/src/display.ts` |
+
+**The headers come from the server, not from the build.** `scripts/server/nginx-mvxvest.io.conf` sends the
+Content-Security-Policy (with `frame-ancestors 'none'`), `X-Frame-Options: DENY` and the other headers that
+keep the site from being framed or loading scripts from elsewhere. A static host without them serves the
+same files without that protection: set the same headers on yours.
+
+**Tell your copy apart:** another name, your own collection names and tickers (not `MvxVestClaimKey`,
+`VESTKEY`, `MvxVestCancelKey` or `VESTCANCEL`), your own pictures and your own domain. The name, the marks,
+the pictures and the tickers are reserved ([NOTICE](NOTICE)). A buyer tells keys apart by their collection,
+so a copy that looks like the original puts its own users at risk too.
+
 ## Credits
 
 - **Pulsar Money** ran vesting on MultiversX before mvxvest with its "Smart Transfers" and showed the
-  ideas mvxvest keeps: the right to claim as a token its holder can move, a separate right to cancel,
+  ideas mvxvest keeps: the right to claim as a token its holder can move, a separate right to cancel
   and one contract for many vestings. Its contract
   ([github.com/javi4554/pulsar-contract](https://github.com/javi4554/pulsar-contract), GPL-3.0) was
   studied when mvxvest was designed. mvxvest's contract was written from scratch and shares no code with

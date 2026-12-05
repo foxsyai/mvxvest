@@ -27,6 +27,9 @@ git config core.hooksPath .githooks   # refuses staged secrets
 cd dapp && pnpm install && pnpm start-devnet
 ```
 
+Turn the hook on in every clone: it is off by default and it is the only thing on your machine that
+stops a wallet file (a PEM, a keystore) from being committed.
+
 Before you push, run what CI runs for the parts you changed:
 
 ```bash
@@ -71,8 +74,10 @@ maintainer adds the label `merge-check`. That starts two checks, which must both
   a verdict. A blocking finding keeps the pull request from merging.
 
 A maintainer then reads it and merges. After a new commit, the label is removed and added again, since
-GitHub starts the checks only when a label is added. A change to `.github/` or `scripts/ci/` is checked
-by hand.
+GitHub starts the checks only when a label is added. A change to what judges a pull request is checked by
+hand, since the checks cannot judge themselves: `.github/`, `scripts/ci/`, the secret scan's settings
+(`.gitleaks.toml`, `.gitleaksignore`) and the files that steer the AI review (`CLAUDE.md`,
+`CLAUDE.local.md`, `AGENTS.md`, `.claude/`, `.mcp.json`).
 
 ## Licence
 
