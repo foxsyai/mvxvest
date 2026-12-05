@@ -12,15 +12,38 @@
 //   collections  the claim and cancel key collections (0.05 EGLD each)
 //   noburn       holders cannot burn keys (ESDTUnSetBurnRoleForAll checked)
 //   display      key images from mvxvest.io (green claim, red cancel)
-//   unpause      creation open (fee stays 0)
-//   handover     ownership to the multisig: MVXVEST_MULTISIG=erd1... and
-//                MVXVEST_MULTISIG_CONFIRM=<its last 6 characters>
+//   handover     ownership to the multisig, creation still paused:
+//                MVXVEST_MULTISIG=erd1... and MVXVEST_MULTISIG_CONFIRM=<its last
+//                6 characters>. The multisig must be its own owner or not
+//                upgradeable.
 //   sweep        the deployer's leftover EGLD to the multisig
+// Then the multisig votes the fees and opens creation (multisig.ts propose
+// unpause). `unpause` here refuses: no vesting is created while one key owns
+// an upgradeable contract (sixth audit, A6-FRK-12).
+//
+// Whether the contract is deployed is read from the chain, at MAINNET_CONTRACT
+// in lib.ts, never from the state file. A copy of mvxvest empties
+// MAINNET_CONTRACT before its deploy and then sets it to its own address
+// (README.md, "Running your own copy"). A dry run writes nothing.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, Transaction } from "@multiversx/sdk-core";
-import { EGLD, ROOT, abi, api, contractAddress, entrypoint, loadState, network, onNetwork, saveState, send, signer } from "./lib.js";
+import {
+  EGLD,
+  MAINNET_CONTRACT,
+  ROOT,
+  abi,
+  api,
+  contractAddress,
+  entrypoint,
+  loadState,
+  network,
+  onNetwork,
+  saveState,
+  send,
+  signer,
+} from "./lib.js";
 
 if (network() !== "mainnet") throw new Error("mainnet.ts is for mainnet: set MVXVEST_NETWORK=mainnet.");
 const GO = process.env.MVXVEST_MAINNET_GO === "yes";
@@ -41,6 +64,7 @@ const account = async (address: string) => {
   if (!response.ok) throw new Error(`${api()}/accounts/${address} answered ${response.status}`);
   return (await response.json()) as {
     balance: string;
+    code?: string;
     codeHash?: string;
     ownerAddress?: string;
     isUpgradeable?: boolean;
@@ -66,11 +90,23 @@ const call = async (label: string, fn: string, args: unknown[], options: { gasLi
   return send(label, tx);
 };
 
+/** Whether an account holds code: a deployed contract, read from the chain. */
+const deployed = (info: { code?: string; codeHash?: string }) => Boolean(info.codeHash || info.code);
+
 async function status() {
   const state = loadState();
-  console.log(`contract: ${state.contract ?? "not deployed"}`);
-  if (!state.contract) return;
-  const info = await account(state.contract);
+  // From lib.ts and the chain, not from the state file (sixth audit, A6-FRK-04).
+  if (!MAINNET_CONTRACT) {
+    console.log(`contract: none named yet (MAINNET_CONTRACT in scripts/src/lib.ts is empty)${state.contract ? `; the state file records ${state.contract}` : ""}`);
+    return;
+  }
+  const contract = contractAddress().toBech32();
+  const info = await account(contract);
+  if (!deployed(info)) {
+    console.log(`contract: ${contract} holds no code on mainnet`);
+    return;
+  }
+  console.log(`contract: ${contract}`);
   console.log(`owner: ${info.ownerAddress}`);
   console.log(`code hash: ${Buffer.from(info.codeHash ?? "", "base64").toString("hex")}`);
   console.log(`upgradeable ${info.isUpgradeable}, payable ${info.isPayable}, payable by contracts ${info.isPayableBySmartContract}`);
@@ -81,7 +117,17 @@ async function status() {
 }
 
 async function deploy() {
-  if (loadState().contract) throw new Error(`Already deployed: ${loadState().contract}`);
+  // Deployed or not is read from the chain (sixth audit, A6-FRK-04).
+  if (MAINNET_CONTRACT && deployed(await account(MAINNET_CONTRACT))) {
+    throw new Error(
+      `Already deployed: ${MAINNET_CONTRACT} (MAINNET_CONTRACT in scripts/src/lib.ts) runs on mainnet. ` +
+        `For your own copy, empty MAINNET_CONTRACT before you deploy, then set it to your contract (README.md, "Running your own copy").`,
+    );
+  }
+  const recorded = loadState().contract;
+  if (recorded && recorded !== MAINNET_CONTRACT && deployed(await account(recorded))) {
+    throw new Error(`Already deployed: the state file records ${recorded}, which runs on mainnet. Set MAINNET_CONTRACT in scripts/src/lib.ts to it.`);
+  }
   if (!existsSync(join(REPRODUCIBLE, "mvxvest.wasm"))) throw new Error("No reproducible build in output-docker/: run sc-meta reproducible-build first.");
   const bytecode = readFileSync(join(REPRODUCIBLE, "mvxvest.wasm"));
   const codeHash = readFileSync(join(REPRODUCIBLE, "mvxvest.codehash.txt"), "utf8").trim();
@@ -104,6 +150,7 @@ async function deploy() {
   if (onChain !== codeHash) throw new Error(`Code hash on chain ${onChain} is not the build's ${codeHash}`);
   if (!info.isUpgradeable || info.isPayable || info.isPayableBySmartContract) throw new Error(`Wrong code metadata: ${JSON.stringify(info)}`);
   console.log(`contract ${address}: code hash and metadata checked`);
+  if (address !== MAINNET_CONTRACT) console.log(`Set MAINNET_CONTRACT in scripts/src/lib.ts to ${address} before the next step.`);
 }
 
 async function pause() {
@@ -124,7 +171,8 @@ async function collections() {
       id = (await view(getter))?.toString() ?? "";
       if (!id) throw new Error(`${endpoint} completed but ${getter} is empty`);
     }
-    saveState({ ...loadState(), [field]: id });
+    // A dry run writes nothing (sixth audit, A6-FRK-04).
+    if (GO) saveState({ ...loadState(), [field]: id });
     console.log(`${field}: ${id}`);
   }
 }
@@ -170,17 +218,24 @@ async function display() {
   }
 }
 
+/**
+ * Not a step any more: until the hand-over the deployer's one key owns an
+ * upgradeable contract, so no vesting is created under it. The multisig opens
+ * creation by a vote after the hand-over (sixth audit, A6-FRK-12).
+ */
 async function unpause() {
-  const state = loadState();
-  if (!state.claimKey || !state.cancelKey || !state.burnDisabled?.Claim || !state.burnDisabled?.Cancel) {
-    throw new Error("Set up both collections and disable burning first.");
-  }
-  if (!announce("unpauseCreation (fee stays 0)")) return;
-  await call("unpauseCreation", "unpauseCreation", []);
-  if ((await view("isCreationPaused")) !== false) throw new Error("Still paused");
+  throw new Error(
+    "Not opened: hand the contract over first (handover), then the multisig opens creation by a vote (multisig.ts propose unpause). " +
+      "Until the hand-over one key owns an upgradeable contract, so no vesting is created under it.",
+  );
 }
 
-/** The multisig, checked: a contract answering as a multisig, typed twice. */
+/**
+ * The multisig, checked: a contract answering as a multisig, typed twice, and
+ * its own owner unless its code cannot change. While a wallet owns an
+ * upgradeable multisig, that one key can replace its code whatever its board
+ * thinks; the vesting contract goes with it (sixth audit, A6-FND-05).
+ */
 async function multisig(): Promise<Address> {
   const address = process.env.MVXVEST_MULTISIG ?? "";
   if (!Address.isValid(address)) throw new Error("Set MVXVEST_MULTISIG to the multisig's erd1 address.");
@@ -202,7 +257,18 @@ async function multisig(): Promise<Address> {
   const quorum = await answer("getQuorum");
   const board = await answer("getNumBoardMembers");
   if (!quorum || !board) throw new Error(`${address} does not answer as a multisig (quorum ${quorum}, board ${board})`);
-  console.log(`multisig ${address}: quorum ${quorum} of ${board} board members`);
+  const info = await account(address);
+  if (typeof info.isUpgradeable !== "boolean" || (info.isUpgradeable && !info.ownerAddress)) {
+    throw new Error(`Whether ${address} is upgradeable and who owns it could not be read; try again.`);
+  }
+  if (info.isUpgradeable && info.ownerAddress !== address) {
+    throw new Error(
+      `The multisig ${address} is upgradeable and owned by ${info.ownerAddress}, not by itself: that one key can replace its code ` +
+        `and with it own the vesting contract alone. Hand the multisig to itself first (ChangeOwnerAddress to its own address, ` +
+        `as scripts/src/devnet-multisig.ts does on devnet; a safe made on mvxsafe.io owns itself).`,
+    );
+  }
+  console.log(`multisig ${address}: quorum ${quorum} of ${board} board members, ${info.isUpgradeable ? "its own owner" : "not upgradeable"}`);
   return target;
 }
 
@@ -214,7 +280,11 @@ async function handover() {
     console.log("Already owned by the multisig.");
     return;
   }
-  if ((await view("isCreationPaused")) !== false) throw new Error("Unpause first: after the hand-over only the multisig can.");
+  // A paused contract can be handed over: the multisig opens it by a vote, so no
+  // vesting is ever created while one key owns the contract (sixth audit, A6-FRK-12).
+  if ((await view("isCreationPaused")) === true) {
+    console.log("Creation is paused: after the hand-over the multisig opens it by a vote (multisig.ts propose unpause).");
+  }
   if (!announce(`ChangeOwnerAddress of ${contract.toBech32()} to ${target.toBech32()}`)) return;
   const deployer = await signer("deployer");
   const tx = new Transaction({

@@ -142,14 +142,27 @@ export function saveState(state: State): void {
  * config.mainnet.ts. The state file git ignores does not define it: every
  * check that says "the vesting contract" measures against this (fifth audit,
  * OPS-4). A state file that names another contract stops the tool.
+ *
+ * This is the one place where a copy of mvxvest names its own contract for
+ * these tools: empty before its deploy, then its address (README.md,
+ * "Running your own copy"; sixth audit, A6-FRK-04).
  */
-export const MAINNET_CONTRACT = "erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu";
+export const MAINNET_CONTRACT: string = "erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu";
+/** Where a copy names its own contract, for the tools' refusals. */
+export const OWN_COPY_HINT =
+  'For your own copy, MAINNET_CONTRACT in scripts/src/lib.ts names your contract (README.md, "Running your own copy").';
 
 export function contractAddress(): Address {
   const state = loadState();
   if (network() === "mainnet") {
+    if (!MAINNET_CONTRACT) {
+      throw new Error(`No mainnet contract yet: MAINNET_CONTRACT in scripts/src/lib.ts is empty. Deploy, then set it to the new address. ${OWN_COPY_HINT}`);
+    }
     if (state.contract && state.contract !== MAINNET_CONTRACT) {
-      throw new Error(`${statePath()} names ${state.contract}, but mvxvest on mainnet is ${MAINNET_CONTRACT}: remove the file or correct it.`);
+      throw new Error(
+        `${statePath()} names ${state.contract}, but mvxvest on mainnet is ${MAINNET_CONTRACT}: remove the file or correct it. ` +
+          `To run the tools for your own copy, set MAINNET_CONTRACT in scripts/src/lib.ts to your own contract (README.md, "Running your own copy").`,
+      );
     }
     return Address.newFromBech32(MAINNET_CONTRACT);
   }

@@ -7,11 +7,21 @@
 //   pnpm tsx src/multisig.ts propose pause | unpause | fee <egld> | tokenfee <bps> | claimfees
 //                                   | display <Claim|Cancel> <png url> <svg url>
 //                                   | recover-bounced <id> <Claim|Cancel> <erd1 to>
-//                                   | recover-surplus <token> <erd1 to>
+//                                   | recover-surplus <token> <erd1 to> <amount>
 //                                   | stamping <on|off>
 //   pnpm tsx src/multisig.ts propose-upgrade <erd1 source>
-//   pnpm tsx src/multisig.ts sign <id> | perform <id> | discard <id>
+//   pnpm tsx src/multisig.ts sign <id> | perform <id> | unsign <id> | discard <id>
 //   pnpm tsx src/multisig.ts stage          (devnet: deploy the upgrade's source)
+//
+// A proposal counts as its proposer's signature and never lapses: one that
+// will not be carried out is unsigned by each member who signed it, then
+// discarded (sixth audit, A6-FND-04). `status` lists every pending action.
+//
+// The tool works only through the multisig that owns the vesting contract: it
+// reads the contract's owner from the chain and refuses any other multisig
+// (sixth audit, A6-FRK-04). On mainnet the contract is MAINNET_CONTRACT in
+// lib.ts, the one place a copy of mvxvest names its own (README.md, "Running
+// your own copy").
 //
 // Environment: MVXVEST_NETWORK, MVXVEST_MULTISIG (the owner multisig),
 // MVXVEST_FROM (the board member who sends it: its gas is simulated with its
@@ -37,7 +47,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, Transaction, TransactionComputer } from "@multiversx/sdk-core";
 import { blake2b } from "@noble/hashes/blake2b";
-import { MAINNET_CONTRACT, ROOT, abi, api, contractAddress, entrypoint, network, onNetwork, send, signer } from "./lib.js";
+import { MAINNET_CONTRACT, OWN_COPY_HINT, ROOT, abi, api, contractAddress, entrypoint, network, onNetwork, send, signer } from "./lib.js";
 
 const multisigAddress = process.env.MVXVEST_MULTISIG ?? "";
 if (!Address.isValid(multisigAddress)) throw new Error("Set MVXVEST_MULTISIG to the owner multisig's address.");
@@ -90,11 +100,29 @@ const TOKEN_IDENTIFIER = /^EGLD(-000000)?$|^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
  */
 const upgradeNeed = (codeBytes: number) => ((300n * BigInt(codeBytes) + 1_000_000n) * 12n) / 10n;
 /**
+ * What the multisig itself pays for the data of the call it makes, since the
+ * network's "VM hardening v1" (mainnet epoch 2313, 3 Dec 2026; devnet epoch
+ * 7040): 1,000 gas (PersistPerByte) for each byte of an async call's data past
+ * the first 256 (maxFreeLegacyAsyncCallDataBytes), charged in the multisig's
+ * shard before the call leaves (mx-chain-vm-go v1.5.54, RegisterLegacyAsyncCall).
+ * An upgrade's data is "upgradeContract@<code in hex>@0500": 58,949 bytes and
+ * 58,693,000 gas for version 4's 29,464 bytes (sixth audit, A6-PRO-01).
+ * Without it the perform fails "not enough gas" in the multisig; that failure
+ * reverts the whole transaction and keeps the action.
+ */
+const PERSIST_PER_BYTE = 1_000n;
+const FREE_CALL_DATA_BYTES = 256;
+const callDataCharge = (dataBytes: number) => PERSIST_PER_BYTE * BigInt(Math.max(0, dataBytes - FREE_CALL_DATA_BYTES));
+/** "upgradeContract@" + the code in hex + "@0500": the data of an upgrade's call. */
+const upgradeDataBytes = (codeBytes: number) => "upgradeContract@".length + 2 * codeBytes + `@${CODE_METADATA}`.length;
+/** "endpoint@arg@arg", each argument in hex: the data of an owner call. */
+const callDataBytes = (endpoint: Buffer, args: Buffer[]) => endpoint.length + args.reduce((sum, arg) => sum + 1 + 2 * arg.length, 0);
+/**
  * Locked by the network for the multisig's callback when a call leaves its
  * shard: callbacks came back with 6,458,200 on devnet, and a token transfer
  * performed with only 5M for it ran out (mvxsafe's rehearsal, 13 Oct 2026).
- * Without enough, the call fails and the action is used up (an unpause with
- * 8M forwarded failed "not enough gas").
+ * Without enough, the call fails in the contract's shard and the action is
+ * used up (an unpause with 8M forwarded failed "not enough gas").
  */
 const CALLBACK_GAS = 7_000_000n;
 // Mainnet was performed with a 118.5M floor for an upgrade until one had been
@@ -119,7 +147,60 @@ async function innerCall(fn: string, args: unknown[]): Promise<string[]> {
   return Buffer.from(tx.data).toString().split("@");
 }
 
-async function proposal(): Promise<{ data: string; perform?: { kind: string; need: bigint } }> {
+/**
+ * The vesting contract this tool means: contractAddress(). On mainnet a state
+ * file that disagrees gives MAINNET_CONTRACT with the reason it is refused, so
+ * the action is still said in words.
+ */
+function vestingContract(): { address: string; problems: string[] } {
+  try {
+    return { address: contractAddress().toBech32(), problems: [] };
+  } catch (failure) {
+    if (network() !== "mainnet") throw failure;
+    return { address: MAINNET_CONTRACT, problems: [(failure as Error).message] };
+  }
+}
+
+/** The contract's owner as the chain states it; undefined when it cannot be read. */
+async function ownerOf(contract: string): Promise<string | undefined> {
+  const response = await fetch(`${api()}/accounts/${contract}`);
+  if (!response.ok) return undefined;
+  const owner = ((await response.json()) as { ownerAddress?: unknown }).ownerAddress;
+  return typeof owner === "string" && Address.isValid(owner) ? owner : undefined;
+}
+
+/**
+ * Whether MVXVEST_MULTISIG owns the vesting contract, read from the chain
+ * (sixth audit, A6-FRK-04): an owner call through any other multisig is
+ * refused by the contract after two signatures. The contract the signers
+ * meant is left as it was.
+ */
+async function ownerProblems(contract: string): Promise<string[]> {
+  const owner = await ownerOf(contract);
+  if (!owner) return [`the owner of the vesting contract ${contract} could not be read from the chain; try again`];
+  if (owner === multisig.toBech32()) return [];
+  return [
+    `the vesting contract ${contract} is owned by ${owner}, not by the multisig ${multisig.toBech32()}: set MVXVEST_MULTISIG to its owner. ${OWN_COPY_HINT}`,
+  ];
+}
+
+/**
+ * Who may receive a bounced key or payout (sixth audit, A6-FND-01, A6-RED-02):
+ * printed by `propose`, `sign` and `perform` of a recovery, as the runbook says it.
+ */
+const RECIPIENT_RULE = [
+  "  the recipient is the address the events of the transaction that bounced name, once it can receive",
+  "  another recipient only with proof from that address: a transaction it sent (for a contract: sent by it or by its owner)",
+  "  that names the vesting and this recipient, which each signer reads on the explorer alone; a request or a message is never proof",
+  "  nobody is ever asked for recovery words or keys",
+];
+
+async function proposal(): Promise<{ data: string; perform?: { kind: string; need: bigint; dataBytes: number } }> {
+  if (command === "propose" || command === "propose-upgrade") {
+    // Only the contract's owner can carry out an owner call (sixth audit, A6-FRK-04).
+    const problems = await ownerProblems(contractAddress().toBech32());
+    if (problems.length) throw new Error(`Not proposed:\n  - ${problems.join("\n  - ")}`);
+  }
   if (command === "propose") {
     const [action, ...a] = rest;
     const kind = (k: string) => {
@@ -138,18 +219,24 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
       stamping: () => ["setKeyStamping", [onOff(a[0])]],
       display: () => ["setKeyDisplay", [kind(a[0]), "", a[1], a[2]]],
       "recover-bounced": () => ["recoverBouncedKey", [BigInt(a[0]), kind(a[1]), Address.newFromBech32(a[2])]],
-      // Version 2: an optional amount, in the token's smallest units.
-      "recover-surplus": () => [
-        "recoverSurplus",
-        a[2] === undefined
-          ? [a[0], Address.newFromBech32(a[1])]
-          : [a[0], Address.newFromBech32(a[1]), wholeNumber(a[2], "amount")],
-      ],
+      // Version 2: an amount in the token's smallest units. The contract also takes none ("all of
+      // it"), but the surplus is every bounced payout of the token, whoever it was for, so this tool
+      // always names the amount the events show (sixth audit, A6-RED-03).
+      "recover-surplus": () => {
+        if (a[2] === undefined) {
+          throw new Error(
+            "Give the amount, in the token's smallest units, that the events of the transaction that bounced show: " +
+              "without one recoverSurplus sends the whole surplus, every bounced payout of the token, whoever it was for.",
+          );
+        }
+        return ["recoverSurplus", [a[0], Address.newFromBech32(a[1]), wholeNumber(a[2], "amount")]];
+      },
     };
     const make = calls[action];
     if (!make) throw new Error(`Unknown action ${action}: one of ${Object.keys(calls).join(", ")}`);
     const [fn, args] = make();
     console.log(`propose: ${fn}(${args.map((arg) => (arg instanceof Address ? arg.toBech32() : String(arg))).join(", ")})${fn === "setTokenFee" ? ` = ${Number(args[0]) / 100}% of each vesting` : ""}`);
+    if (fn === "recoverBouncedKey" || fn === "recoverSurplus") for (const line of RECIPIENT_RULE) console.log(line);
     const [name, ...encoded] = await innerCall(fn, args);
     // proposeAsyncCall(to, egld_amount, function_and_arguments...)
     return { data: ["proposeAsyncCall", contractAddress().toHex(), "", hex(name), ...encoded].join("@") };
@@ -166,17 +253,35 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
   }
   const id = Number(rest[0]);
   if (!Number.isInteger(id) || id < 1) throw new Error("Give the action id.");
-  if (command === "discard") return { data: `discardAction@${u32(id)}` };
+  if (command !== "sign" && command !== "perform" && command !== "unsign" && command !== "discard") throw new Error(`Unknown command ${command}`);
   // Never a blind signature: what is signed or performed is read from the
   // chain, said in words and checked first (second audit, red team H1, M1).
   const inspection = await inspectAction(id);
   for (const line of inspection.lines) console.log(line);
+  // Taking a signature back or discarding is always allowed: it is how a
+  // proposal that will not be carried out is withdrawn (sixth audit, A6-FND-04).
+  if (command === "unsign" || command === "discard") {
+    for (const problem of inspection.problems) console.log(`  note: ${problem}`);
+    if (command === "unsign") return { data: `unsign@${u32(id)}` };
+    // The multisig refuses to discard an action that still carries a valid
+    // signature ("cannot discard action with valid signatures").
+    const [count] = await query("getActionValidSignerCount", [u32(id).padStart(2, "0")]);
+    if (count === undefined || count === null) throw new Error(`The signatures of action ${id} could not be read; try again.`);
+    const signatures = num(count);
+    if (signatures > 0n) {
+      throw new Error(
+        `Action ${id} still carries ${signatures} valid signature(s), its proposer's included: the multisig refuses to discard it. ` +
+          `Each member who signed it runs \`unsign ${id}\` first, then \`discard ${id}\`.`,
+      );
+    }
+    return { data: `discardAction@${u32(id)}` };
+  }
+  inspection.problems.push(...(await ownerProblems(vestingContract().address)));
   if (inspection.problems.length) {
     throw new Error(`REFUSED, do not ${command} action ${id}:\n  - ${inspection.problems.join("\n  - ")}`);
   }
   if (command === "sign") return { data: `sign@${u32(id)}` };
-  if (command === "perform") return { data: `performAction@${u32(id)}`, perform: inspection };
-  throw new Error(`Unknown command ${command}`);
+  return { data: `performAction@${u32(id)}`, perform: inspection };
 }
 
 const query = async (funcName: string, args: string[] = [], scAddress = multisig) => {
@@ -313,8 +418,17 @@ async function surplusFacts(args: Buffer[]): Promise<{ lines: string[]; problems
   const units = num(surplus);
   const lines = [
     `  the surplus of ${token} is ${units} units: this sends ${args[2] ? `${bigOf(args[2])} units` : "all of it"} to ${bech32Of(args[1])}`,
-    "  a surplus belongs to whom the bounced payout was for: sign only if the events of the transaction that bounced name this recipient",
+    "  a surplus belongs to whom the bounced payout was for; the events of the transaction that bounced show its amount",
+    ...RECIPIENT_RULE,
   ];
+  // "All of it" is every bounced payout of the token, whoever it was for, and
+  // it is decided at the perform, not at the signature (sixth audit, A6-RED-03).
+  if (!args[2]) {
+    lines.push(
+      `  WARNING: no amount: this sends the whole surplus of ${token}, every bounced payout of it whoever it was for, also one that bounces before the perform. ` +
+        "Name the amount the events show instead: unsign and discard this proposal, then propose it again with that amount",
+    );
+  }
   if (units === 0n) return { lines, problems: [`no surplus of ${token}: the contract would refuse it and the action would be used up`] };
   if (args[2] && bigOf(args[2]) > units) {
     return { lines, problems: [`${bigOf(args[2])} units is above the surplus of ${units}: the contract would refuse it and the action would be used up`] };
@@ -392,8 +506,11 @@ async function bouncedKeyOwner(args: Buffer[]): Promise<{ lines: string[]; probl
   const to = bech32Of(args[2]);
   const lines = [`  the ${claim ? "claim" : "cancel"} key of vesting ${id} was made for its ${role} ${owner}`];
   if (to !== owner) {
-    lines.push(`  WARNING: the recipient ${to} is not that ${role}: sign only if the transaction that bounced the key shows ${to} held it`);
+    lines.push(
+      `  WARNING: the recipient ${to} is not that ${role}: sign only if the events of the transaction that bounced the key name ${to} or the address they name asked for ${to} in a transaction of its own (below)`,
+    );
   }
+  lines.push(...RECIPIENT_RULE);
   return { lines, problems: await heldKeyProblems(claim, claim ? nonces.claim : nonces.cancel, id) };
 }
 
@@ -469,6 +586,8 @@ interface Inspection {
   problems: string[];
   /** What the call it makes needs, for the perform's gas. */
   need: bigint;
+  /** The bytes of data of the call it makes: the multisig pays for those past 256 (callDataCharge). */
+  dataBytes: number;
   kind: string;
 }
 
@@ -536,6 +655,7 @@ async function inspectAction(id: number): Promise<Inspection> {
         lines,
         problems,
         need: known ? INNER_GAS[name] : 0n,
+        dataBytes: callDataBytes(endpoint.value, args),
         kind: shown,
       };
     }
@@ -562,6 +682,7 @@ async function inspectAction(id: number): Promise<Inspection> {
         lines: [`action #${id}: upgrade ${target} with the code of ${source}, metadata ${metadata}`, describeSource(facts)],
         problems,
         need: upgradeNeed(facts.bytes),
+        dataBytes: upgradeDataBytes(facts.bytes),
         kind: `upgrade from ${source}`,
       };
     }
@@ -570,6 +691,7 @@ async function inspectAction(id: number): Promise<Inspection> {
       lines: [`action #${id}: kind ${bytes[0]}, unreadable`],
       problems: [`it could not be decoded (${(failure as Error).message})`],
       need: 0n,
+      dataBytes: 0,
       kind: "unreadable",
     };
   }
@@ -577,24 +699,37 @@ async function inspectAction(id: number): Promise<Inspection> {
     lines: [`action #${id}: kind ${bytes[0]}, not a call or an upgrade of mvxvest`],
     problems: [`kind ${bytes[0]} is not what this tool signs; use mvxsafe.io for the multisig's other actions`],
     need: 0n,
+    dataBytes: 0,
     kind: `kind ${bytes[0]}`,
   };
 }
 
 async function status() {
-  console.log(`multisig ${multisig.toBech32()} (${network()}), owner of ${contractAddress().toBech32()}`);
+  // The owner as the chain states it, never assumed (sixth audit, A6-FRK-04).
+  const contract = vestingContract();
+  for (const problem of contract.problems) console.log(`WARNING: ${problem}`);
+  const owner = await ownerOf(contract.address);
+  if (owner === multisig.toBech32()) console.log(`multisig ${multisig.toBech32()} (${network()}), owner of ${contract.address}`);
+  else {
+    console.log(`multisig ${multisig.toBech32()} (${network()})`);
+    console.log(
+      `WARNING: it does not own the vesting contract ${contract.address}, whose owner is ${owner ?? "(could not be read)"}: this tool refuses to propose, sign or perform through it`,
+    );
+  }
   console.log(`quorum ${num((await query("getQuorum"))[0])}`);
   for (const member of await query("getAllBoardMembers")) {
     console.log(`  board: ${Address.newFromHex(Buffer.from(member, "base64").toString("hex")).toBech32()}`);
   }
   const last = Number(num((await query("getActionLastIndex"))[0]));
   console.log(`actions so far: ${last}`);
-  for (let id = Math.max(1, last - 9); id <= last; id++) {
+  // Every pending action, however old: a proposal never lapses and one more
+  // signature carries it out (sixth audit, A6-FND-04).
+  for (let id = 1; id <= last; id++) {
     const [data] = await query("getActionData", [u32(id).padStart(2, "0")]);
     if (!data) continue;
     const signers = num((await query("getActionValidSignerCount", [u32(id).padStart(2, "0")]))[0]);
     const inspection = await inspectAction(id);
-    console.log(`  pending #${id}, ${signers} valid signature(s):`);
+    console.log(`  pending #${id}, ${signers} valid signature(s)${signers > 0n ? "; to withdraw it, each signer runs unsign, then discard" : ""}:`);
     for (const line of inspection.lines) console.log(`    ${line}`);
     for (const problem of inspection.problems) console.log(`    WARNING: ${problem}`);
   }
@@ -667,9 +802,13 @@ async function run() {
       // shard ("no async context found", devnet rehearsal): a measured budget
       // for the multisig's own part, plus what the call it makes needs (it is
       // forwarded whatever is left).
-      gasLimit = PERFORM_OWN_GAS + perform!.need + CALLBACK_GAS;
+      // Since VM hardening v1 the multisig also pays for the call's data before it leaves
+      // (sixth audit, A6-PRO-01): an upgrade's code in hex, 58.7M gas for version 4.
+      const dataCharge = callDataCharge(perform!.dataBytes);
+      gasLimit = PERFORM_OWN_GAS + dataCharge + perform!.need + CALLBACK_GAS;
       console.log(
-        `gas: ${PERFORM_OWN_GAS} performAction + ${perform!.need} for ${perform!.kind} + ${CALLBACK_GAS} held for the callback`,
+        `gas: ${PERFORM_OWN_GAS} performAction + ${perform!.need} for ${perform!.kind} + ` +
+          `${dataCharge} for the call's ${perform!.dataBytes} bytes of data + ${CALLBACK_GAS} held for the callback`,
       );
     } else {
       const simulated = BigInt((await entrypoint().createNetworkProvider().estimateTransactionCost(tx)).gasLimit);

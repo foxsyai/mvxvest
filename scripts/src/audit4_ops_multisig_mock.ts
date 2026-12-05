@@ -118,6 +118,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     // The source holds the release's code, in the multisig's shard; the answer says nothing about its metadata.
     return json({ code: "00".repeat(27_332), codeHash: Buffer.from(RELEASE_HASH, "hex").toString("base64"), shard: 1 });
   }
+  // The multisig owns the vesting contract, as on both networks: the tool reads it (sixth audit, A6-FRK-04).
+  if (url.endsWith(`/accounts/${MVXVEST}`)) return json({ shard: 0, ownerAddress: MULTISIG });
   if (url.includes(`/accounts/${MULTISIG}`)) return json({ shard: 1 });
   if (url.includes("withGuardianInfo")) return json({ nonce: 7, isGuarded: false });
   return json({});
