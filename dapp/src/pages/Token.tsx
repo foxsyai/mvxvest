@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
-import { tokenVestings } from 'chain/mine';
+import { olderPullable, tokenVestings } from 'chain/mine';
 import { vesting as client } from 'chain/vesting';
 import {
   Amount,
@@ -61,6 +61,10 @@ export const Token = () => {
 
 const runsCancelable = (v: Vesting) => v.cancelable && v.cancelledAt === 0;
 
+/** "the 2,001 oldest vestings", "the 1 older vesting" */
+const theVestings = (n: number, which: string) =>
+  `the ${n.toLocaleString('en-US')} ${which} ${n === 1 ? 'vesting' : 'vestings'}`;
+
 /** Every vesting of one token: what is locked, vested and claimed, and when it unlocks. */
 const TokenView = ({ identifier }: { identifier: string }) => {
   const token = useToken(identifier);
@@ -73,6 +77,13 @@ const TokenView = ({ identifier }: { identifier: string }) => {
     ]);
     return { totals, list, count };
   }, [identifier]);
+  // A lock can be buried under newer vestings (sixth audit, A6-KEY-01): what
+  // the holders of cancel keys can pull back is read from the older ones too.
+  const older = useAsync(async () => {
+    const read = data.data;
+    if (!read || read.count <= read.list.length) return null;
+    return olderPullable(identifier, read.count, read.list.length);
+  }, [identifier, data.data]);
 
   if (!data.data || token.decimals === undefined) {
     const failed = (data.error && !data.data) || token.failed;
@@ -123,6 +134,10 @@ const TokenView = ({ identifier }: { identifier: string }) => {
     (sum, v) => (runsCancelable(v) ? sum + v.total - v.vested : sum),
     0n
   );
+  const olderCount = count - list.length;
+  const pullableAll = pullable + (older.data?.pullable ?? 0n);
+  // Exact once every vesting of the token was read for it.
+  const counted = !partial || (older.data != null && older.data.unread === 0);
   const claimedListed = list.reduce((sum, v) => sum + v.claimed, 0n);
   const calendar = unlockCalendar(list, now);
   const biggest = calendar.reduce(
@@ -174,16 +189,45 @@ const TokenView = ({ identifier }: { identifier: string }) => {
                     decimals={d}
                     ticker={token.ticker}
                   />
-                  {pullable > 0n && (
+                  {pullableAll > 0n && (
                     <span className='block text-xs font-normal text-warn'>
-                      {partial && 'at least '}
+                      {!counted && 'at least '}
                       <Amount
                         digits={2}
-                        units={pullable}
+                        units={pullableAll}
                         decimals={d}
                         ticker={token.ticker}
                       />{' '}
                       can still be pulled back by cancel key holders
+                    </span>
+                  )}
+                  {!counted && (
+                    <span className='block text-xs font-normal text-warn'>
+                      {older.data ? (
+                        <>
+                          Not read: {theVestings(older.data.unread, 'oldest')}.
+                          Whoever holds the cancel key of a cancelable one among
+                          them can pull back what has not vested.
+                        </>
+                      ) : older.error && !older.loading ? (
+                        <>
+                          Not counted: what cancel key holders can pull back
+                          from {theVestings(olderCount, 'older')}, which could
+                          not be read.{' '}
+                          <button
+                            type='button'
+                            onClick={older.reload}
+                            className='text-accent hover:underline'
+                          >
+                            Try again
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          Still reading {theVestings(olderCount, 'older')} for
+                          cancel keys.
+                        </>
+                      )}
                     </span>
                   )}
                 </>
@@ -221,6 +265,8 @@ const TokenView = ({ identifier }: { identifier: string }) => {
             below are computed from the newest{' '}
             {list.length.toLocaleString('en-US')} of{' '}
             {count.toLocaleString('en-US')} vestings.
+            {counted &&
+              ' What cancel key holders can pull back is read from all of them.'}
           </p>
         )}
       </Card>

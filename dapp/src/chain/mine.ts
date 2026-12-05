@@ -104,3 +104,32 @@ export const tokenVestings = async (
     list.push(...(await vesting.vestings(part)));
   return { list: list.sort((a, b) => b.id - a.id), count };
 };
+
+/**
+ * What the holders of cancel keys can still pull back from the vestings of a
+ * token older than the newest `listed` that the Token page shows: a lock can
+ * be buried under newer vestings, so this one figure is read further (sixth
+ * audit, A6-KEY-01). Each 100 vestings take two reads (measured on devnet on
+ * 5 Dec 2026: about 0.12 s each, 38 KB together), so at most `limit` vestings
+ * are read in all; `unread` is how many of the oldest were left out.
+ */
+export const olderPullable = async (
+  token: string,
+  count: number,
+  listed: number,
+  limit = 10_000
+): Promise<{ pullable: bigint; unread: number }> => {
+  const end = Math.max(0, count - listed);
+  const start = Math.max(0, Math.min(end, count - limit));
+  let pullable = 0n;
+  for (let from = start; from < end; from += 100) {
+    const ids = await vesting.idsByToken(
+      token,
+      from,
+      Math.min(100, end - from)
+    );
+    for (const v of await vesting.vestings(ids))
+      if (v.cancelable && v.cancelledAt === 0) pullable += v.total - v.vested;
+  }
+  return { pullable, unread: start };
+};
