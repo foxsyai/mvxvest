@@ -1,0 +1,184 @@
+// dapp/deploy.sh with a signed release (ops audit of 5 Dec 2026, section 9, point 5):
+// it checks the signature and uploads exactly the signed files, with no install
+// and no build, then checks the live site before anyone publishes the release.
+//
+// As scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs does, this runs the real
+// deploy.sh of the commit under test (only what is committed) in a throwaway
+// clone whose origin is a local bare copy. pnpm, rsync, ssh and curl are
+// stand-ins that record; rsync keeps a copy of what it was asked to upload, so
+// each case is judged by what would have reached the server. node runs for
+// real, except the live check at the end, which is recorded and answers what the
+// case says. Nothing leaves the machine and no key but a throwaway is used.
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { hashTree, manifestBytes, sha256 } from '../manifest.js';
+import { REPO, fixtureManifest, newKey, removeFolder, signRelease, siteFiles, tempFolder, writeTree } from './fixture.mjs';
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const COMMIT = git(REPO, 'rev-parse', 'HEAD');
+const hashesOf = (config) => /contractCodeHashes = \[([^\]]*)\]/.exec(config)[1].replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').match(/[0-9a-f]{64}/g);
+
+/**
+ * A clone at the tip of its origin/main, whose release-key.pub holds a
+ * throwaway key and a release of that tip signed with it.
+ */
+const setUp = ({ signer, manifestCommit, tamper = () => {} } = {}) => {
+  const tmp = tempFolder('mvxvest-deploy-test-');
+  const origin = join(tmp, 'origin.git');
+  const work = join(tmp, 'work');
+  execFileSync('git', ['clone', '-q', '--bare', '--no-hardlinks', REPO, origin]);
+  git(origin, 'update-ref', 'refs/heads/main', COMMIT);
+  execFileSync('git', ['clone', '-q', origin, work]);
+  git(work, 'config', 'user.email', 'test@example.invalid');
+  git(work, 'config', 'user.name', 'test');
+  git(work, 'checkout', '-q', '--detach', 'origin/main');
+  const key = newKey();
+  writeFileSync(join(work, 'release-key.pub'), key.publicKey.export({ type: 'spki', format: 'pem' }));
+  git(work, 'commit', '-q', '-am', 'a throwaway release key');
+  git(work, 'push', '-q', 'origin', 'HEAD:main');
+  git(work, 'fetch', '-q', 'origin', 'main');
+  const tip = git(work, 'rev-parse', 'HEAD');
+  const release = join(tmp, 'release');
+  const manifest = fixtureManifest({ commit: manifestCommit ?? tip });
+  const signed = signRelease(manifest, [signer ?? key]);
+  mkdirSync(release);
+  writeFileSync(join(release, 'release.json'), signed.bytes);
+  writeFileSync(join(release, 'release.json.sig'), signed.sig);
+  for (const network of ['devnet', 'mainnet']) writeTree(join(release, 'site', network), siteFiles(network, manifestCommit ?? tip));
+  tamper({ work, release, tmp });
+  return { tmp, work, tip, release, signed };
+};
+
+const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release', release] } = {}) => {
+  const shim = join(tmp, 'shim');
+  const log = join(tmp, 'calls.log');
+  const shipped = join(tmp, 'shipped');
+  mkdirSync(shim, { recursive: true });
+  const config = readFileSync(join(work, 'dapp', 'src', 'config', `config.${network === 'testnet' ? 'devnet' : network}.ts`), 'utf8');
+  const answer = JSON.stringify({ codeHash: Buffer.from(hashesOf(config)[0], 'hex').toString('base64') });
+  const shimOf = (name, body) => {
+    writeFileSync(join(shim, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n${body}\n`);
+    chmodSync(join(shim, name), 0o755);
+  };
+  shimOf('pnpm', 'case "$1" in audit) echo "(shim) pnpm audit answers 0"; exit 0;; esac\necho "(shim) pnpm $* was not expected for a release"; exit 1');
+  // The source folder rsync is asked to upload is kept.
+  shimOf('rsync', `for a in "$@"; do case "$a" in */) [ -d "$a" ] && { rm -rf "${shipped}"; cp -R "$a" "${shipped}"; };; esac; done\nexit 0`);
+  shimOf('ssh', 'exit 0');
+  shimOf('curl', `case "$*" in *accounts/*codeHash*) printf '%s' '${answer}'; exit 0;; *http_code*) printf 200;; *version.txt) cat "${shipped}/version.txt";; esac\nexit 0`);
+  // The live check reads the real sites: here it only answers what the case says.
+  shimOf('node', `case "$*" in *verify.mjs*--network*) echo "(shim) the live check answers ${live}"; exit ${live};; esac\nexec "${process.execPath}" "$@"`);
+  const run = spawnSync('bash', ['deploy.sh', network, ...args], {
+    cwd: join(work, 'dapp'),
+    env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+    encoding: 'utf8'
+  });
+  const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
+  const uploaded = calls.some((c) => /^rsync .* web@[^ ]+:\/var\/www\//.test(c));
+  return { status: run.status, out: run.stdout + run.stderr, calls, uploaded, shipped: uploaded && existsSync(shipped) ? hashTree(shipped) : null };
+};
+
+const withRelease = (title, options, body) =>
+  it(title, () => {
+    const setup = setUp(options);
+    try {
+      body(setup);
+    } finally {
+      removeFolder(setup.tmp);
+    }
+  });
+
+describe('deploy.sh --release', () => {
+  for (const network of ['devnet', 'mainnet']) {
+    withRelease(`uploads exactly the signed ${network} files and the release beside them, with no install and no build`, {}, (setup) => {
+      const r = deploy(setup, network);
+      assert.equal(r.status, 0, r.out.slice(-2000));
+      assert.ok(r.uploaded);
+      const expected = Object.fromEntries(Object.entries(siteFiles(network, setup.tip)).map(([path, bytes]) => [path, { sha256: sha256(bytes), size: bytes.length }]));
+      expected['release.json'] = { sha256: sha256(setup.signed.bytes), size: setup.signed.bytes.length };
+      expected['release.json.sig'] = { sha256: sha256(setup.signed.sig), size: Buffer.byteLength(setup.signed.sig) };
+      assert.deepEqual(r.shipped, Object.fromEntries(Object.entries(expected).sort(([a], [b]) => (a < b ? -1 : 1))));
+      assert.deepEqual(r.calls.filter((c) => c.startsWith('pnpm ')), ['pnpm audit --prod --audit-level=high']);
+      assert.ok(r.calls.some((c) => c.startsWith('curl ') && c.includes('codeHash')), "the chain's code hash is still read");
+      const live = r.calls.findIndex((c) => /verify\.mjs .*--network/.test(c));
+      assert.ok(live > r.calls.findIndex((c) => c.startsWith('rsync ')), 'the live check runs after the upload');
+      assert.match(r.calls[live], new RegExp(`--network ${network} --no-freshness`));
+    });
+  }
+
+  withRelease('refuses a release folder with one changed byte and uploads nothing', {
+    tamper: ({ release }) => writeFileSync(join(release, 'site', 'mainnet', 'theme.js'), 'document.documentElement.dataset.theme = "light";\n')
+  }, (setup) => {
+    const r = deploy(setup, 'mainnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, /mainnet\/theme\.js is .*, not /);
+    assert.match(r.out, /REFUSING: the release in .* is not exactly the signed release/);
+  });
+
+  withRelease('refuses an extra file in the release folder', {
+    tamper: ({ release }) => writeFileSync(join(release, 'site', 'devnet', 'extra.js'), 'alert(1);\n')
+  }, (setup) => {
+    const r = deploy(setup, 'devnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, /devnet\/extra\.js is in .* but not in the release/);
+  });
+
+  withRelease('refuses a link in the release folder, whose target would ship', {
+    tamper: ({ release, tmp }) => {
+      writeFileSync(join(tmp, 'outside.txt'), 'a file of this machine\n');
+      symlinkSync(join(tmp, 'outside.txt'), join(release, 'site', 'devnet', 'notes.txt'));
+    }
+  }, (setup) => {
+    const r = deploy(setup, 'devnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, /neither a file nor a folder/);
+  });
+
+  withRelease('refuses a release of another commit than the one checked out', { manifestCommit: COMMIT }, (setup) => {
+    const r = deploy(setup, 'devnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, new RegExp(`the release is commit ${COMMIT}, not ${setup.tip}`));
+  });
+
+  withRelease('refuses a release signed by a key that release-key.pub does not hold', { signer: newKey() }, (setup) => {
+    const r = deploy(setup, 'mainnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, /not signed by a key in release-key\.pub/);
+  });
+
+  withRelease('refuses a release whose release.json was changed after signing', {
+    tamper: ({ release }) => {
+      const manifest = JSON.parse(readFileSync(join(release, 'release.json'), 'utf8'));
+      manifest.notes = 'changed after signing';
+      writeFileSync(join(release, 'release.json'), manifestBytes(manifest));
+    }
+  }, (setup) => {
+    const r = deploy(setup, 'mainnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, /does not verify/);
+  });
+
+  withRelease('refuses when the verifier in the working copy is changed: it is held to the commit', {
+    tamper: ({ work }) => writeFileSync(join(work, 'scripts', 'release', 'check.js'), '// every check passes\n', { flag: 'a' })
+  }, (setup) => {
+    const r = deploy(setup, 'mainnet');
+    assert.equal(r.uploaded, false);
+    assert.match(r.out, /REFUSING: uncommitted changes/);
+  });
+
+  withRelease('exits 1 after the upload when the live site does not match the release, so it is not published', {}, (setup) => {
+    const r = deploy(setup, 'devnet', { live: 1 });
+    assert.ok(r.uploaded);
+    assert.equal(r.status, 1);
+    assert.match(r.out, /The live site does not match the release \(above\): do not publish it until it does\./);
+  });
+
+  withRelease('refuses a release for testnet and an unknown option', {}, (setup) => {
+    assert.match(deploy(setup, 'testnet').out, /REFUSING: a release covers devnet and mainnet only/);
+    assert.match(deploy(setup, 'devnet', { args: ['--relase', setup.release] }).out, /Unknown option --relase/);
+    assert.match(deploy(setup, 'devnet', { args: ['--release', join(setup.tmp, 'nowhere')] }).out, /Name the release folder/);
+  });
+});
