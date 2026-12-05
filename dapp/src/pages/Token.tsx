@@ -16,8 +16,7 @@ import {
 } from 'components/ui';
 import { CreatorLabel } from 'components/vesting/CreatorLabel';
 import { IssuerPowers, ShortfallNotice } from 'components/vesting/TokenTrust';
-import { keyCollections } from 'config';
-import { useAsync, useDeficit, useToken } from 'hooks';
+import { useAsync, useDeficit, useKeyCollections, useToken } from 'hooks';
 import { unlockCalendar } from 'vesting/calendar';
 import type { Vesting } from 'vesting/client';
 import { STATUS_LABEL, statusOf } from 'vesting/describe';
@@ -39,10 +38,13 @@ const monthLabel = new Intl.DateTimeFormat(undefined, {
  */
 export const Token = () => {
   const identifier = useParams().token ?? '';
+  // The collections the contract mints from, the build's until it answers
+  // (sixth audit, A6-FRK-03).
+  const collections = useKeyCollections().shown;
   const keys =
-    identifier === keyCollections.claim
+    identifier === collections.claim
       ? 'claim'
-      : identifier === keyCollections.cancel
+      : identifier === collections.cancel
         ? 'cancel'
         : null;
   if (!isTokenId(identifier) || keys)
