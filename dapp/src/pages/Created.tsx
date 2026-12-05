@@ -296,7 +296,7 @@ export const Created = () => {
               disabled={data.loading}
               onClick={() => {
                 // Read again with more of them: what is listed stays meanwhile.
-                setOthersShown(held.length + OTHERS_PAGE);
+                setOthersShown((shown) => shown + OTHERS_PAGE);
                 data.reload();
               }}
             >

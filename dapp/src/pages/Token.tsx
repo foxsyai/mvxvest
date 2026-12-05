@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { olderPullable, tokenVestings } from 'chain/mine';
@@ -79,10 +79,24 @@ const TokenView = ({ identifier }: { identifier: string }) => {
   }, [identifier]);
   // A lock can be buried under newer vestings (sixth audit, A6-KEY-01): what
   // the holders of cancel keys can pull back is read from the older ones too.
+  // It stops reading once the page is left: it can take many reads.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const older = useAsync(async () => {
     const read = data.data;
     if (!read || read.count <= read.list.length) return null;
-    return olderPullable(identifier, read.count, read.list.length);
+    return olderPullable(
+      identifier,
+      read.count,
+      read.list.length,
+      undefined,
+      () => gone.current
+    );
   }, [identifier, data.data]);
 
   if (!data.data || token.decimals === undefined) {

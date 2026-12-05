@@ -62,3 +62,11 @@ it('reads nothing when the list holds them all', async () => {
   });
   expect(asked).toEqual([]);
 });
+
+it('stops reading once the page is gone', async () => {
+  let pages = 0;
+  await expect(
+    olderPullable('LOCK-123abc', 2_500, 2_000, 10_000, () => ++pages > 2)
+  ).rejects.toThrow('no longer shown');
+  expect(asked).toHaveLength(2);
+});

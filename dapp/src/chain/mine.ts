@@ -115,18 +115,21 @@ export const tokenVestings = async (
  * be buried under newer vestings, so this one figure is read further (sixth
  * audit, A6-KEY-01). Each 100 vestings take two reads (measured on devnet on
  * 5 Dec 2026: about 0.12 s each, 38 KB together), so at most `limit` vestings
- * are read in all; `unread` is how many of the oldest were left out.
+ * are read in all; `unread` is how many of the oldest were left out. It stops
+ * reading once `stopped` says the page is gone.
  */
 export const olderPullable = async (
   token: string,
   count: number,
   listed: number,
-  limit = 10_000
+  limit = 10_000,
+  stopped: () => boolean = () => false
 ): Promise<{ pullable: bigint; unread: number }> => {
   const end = Math.max(0, count - listed);
   const start = Math.max(0, Math.min(end, count - limit));
   let pullable = 0n;
   for (let from = start; from < end; from += 100) {
+    if (stopped()) throw new Error('no longer shown');
     const ids = await vesting.idsByToken(
       token,
       from,
