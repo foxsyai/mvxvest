@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security hole privately
+    url: https://github.com/foxsyai/mvxvest/security/advisories/new
+    about: Never in a public issue. Only the maintainers see a private report.
+  - name: A stuck key or a payout that came back
+    url: https://github.com/foxsyai/mvxvest/blob/main/docs/DEPLOY.md#incident-runbook
+    about: What the owners can return and how to ask for it.
+  - name: Questions and a chat
+    url: https://t.me/foxsyai
+    about: The community on Telegram.
