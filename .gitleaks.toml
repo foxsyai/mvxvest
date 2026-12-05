@@ -1,4 +1,5 @@
-# Default gitleaks rules, plus one exception: MultiversX token identifiers
+# Default gitleaks rules, plus a rule for this chain's wallet files (below) and
+# one exception: MultiversX token identifiers
 # (TICKER-abcdef, with an optional NFT nonce) are public on chain, but
 # "VESTKEY-8f217c-c9" looks like a generic API key to the default rules.
 # Anchored: the allowlist is searched within a finding's secret, so without
@@ -6,6 +7,16 @@
 # (fourth audit, OPS-4).
 [extend]
 useDefault = true
+
+# A MultiversX wallet file (sixth audit, A6-OPS-07). Its first line carries the address between the words for a
+# private key and the closing dashes, so the default rule for private keys does not match it. The body is hex in
+# base64, which no other default rule reports. The pre-commit hook knows the format, but a hook is on only in a
+# clone that turns it on. The spaces are written [ ] so that the hook does not take this rule for a key.
+[[rules]]
+id = "multiversx-wallet-pem"
+description = "A MultiversX wallet file (a PEM with the address in its first line)"
+regex = '''-----BEGIN[ ]PRIVATE[ ]KEY[ ]for[ ]erd1[a-z0-9]{58}-----'''
+keywords = ["private key for erd1"]
 
 [allowlist]
 description = "MultiversX token identifiers"
