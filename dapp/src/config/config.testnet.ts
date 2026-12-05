@@ -3,6 +3,8 @@ import { EnvironmentsEnum } from 'lib/sdkDapp/sdkDapp.types';
 export * from './sharedConfig';
 
 export const environment = EnvironmentsEnum.testnet;
+/** No address serves a testnet build yet; see config.mainnet.ts. */
+export const siteHost: string = '';
 /** The vesting contract on testnet (not deployed yet). */
 export const contractAddress = '';
 

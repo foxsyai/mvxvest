@@ -10,6 +10,7 @@ import {
   DisconnectButton,
   useConnected
 } from './ConnectButton';
+import { HostCheck } from './HostCheck';
 import { Logo } from './Logo';
 import { ThemeSwitch } from './ThemeSwitch';
 
@@ -51,6 +52,7 @@ export const Layout = ({ children }: PropsWithChildren) => {
   const connected = useConnected();
   return (
     <div className='flex min-h-screen flex-col'>
+      <HostCheck />
       {networkName !== 'mainnet' && (
         <div className='bg-warn-soft px-4 py-1 text-center text-[11px] font-semibold tracking-widest text-warn uppercase'>
           {networkName}: test network, no real money

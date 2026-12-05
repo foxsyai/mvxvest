@@ -4,6 +4,12 @@ export * from './sharedConfig';
 
 export const environment = EnvironmentsEnum.mainnet;
 /**
+ * The address this build is served from. On any other address that is not a
+ * local preview, every page says at the top that it is a copy (sixth audit,
+ * A6-FRK-05). Whoever runs their own copy names their own address here.
+ */
+export const siteHost: string = 'mvxvest.io';
+/**
  * The vesting contract on mainnet: deployed 12 Oct 2026 from the reproducible
  * build (code hash fd32f4e161653fe2f5c5b673dc8f2786d718a21f4ec25b663c365afcf5a67d32),
  * keys VESTKEY-f56bea and VESTCANCEL-ae94f5, owned by the mvxsafe multisig
