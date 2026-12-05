@@ -105,23 +105,26 @@ git config core.hooksPath .githooks
 
 CI also scans the history with gitleaks, on main and on every merge candidate.
 
+## Credits
+
+- **Pulsar Money** ran vesting on MultiversX before mvxvest with its "Smart Transfers" and showed the
+  ideas mvxvest keeps: the right to claim as a token its holder can move, a separate right to cancel,
+  and one contract for many vestings. Its contract
+  ([github.com/javi4554/pulsar-contract](https://github.com/javi4554/pulsar-contract), GPL-3.0) was
+  studied when mvxvest was designed. mvxvest's contract was written from scratch and shares no code with
+  it. Where it differs on purpose: each key keeps its nonce for life; what changes (claimed, cancelled)
+  is kept in the contract's storage, never in a key's attributes; schedules use exact integer maths and
+  may start in the past; the fee is small, capped in the code and never taken from beneficiaries.
+- **MultiversX** wrote the framework the contract compiles in
+  ([mx-sdk-rs](https://github.com/multiversx/mx-sdk-rs)) and the template dApp the site's plumbing
+  started from.
+
 ## Contributing
 
-Pull requests into `main` are welcome. When one is a candidate to merge, a maintainer adds the
-label `merge-check`. That starts two checks, which must both pass. The pull request also needs a
-maintainer's approval:
-
-- **CI** (`mvxvest/ci`): the contract's build, tests and reproducible build; the dApp's lint,
-  types, tests and build; a secret scan.
-- **An AI review** (`mvxvest/review`): Claude Code reads the change, comments on what it finds and
-  gives a verdict. A blocking finding keeps the pull request from merging.
-
-Opening or updating a pull request starts nothing on its own. After a new commit, remove `merge-check` and add it again: GitHub starts the checks only when the
-label is added. A change to `.github/` or `scripts/ci/` is checked by hand. Report a security
-issue through [SECURITY.md](SECURITY.md), never in a pull request.
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how and what a change
+needs. A security hole is reported privately, never in an issue: [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-GPL-3.0-only (see [LICENSE](LICENSE)), the licence of the MultiversX framework
-the contract compiles in. Written from scratch; Pulsar Money's contract was
-studied for ideas only.
+GPL-3.0-only, the licence of the MultiversX framework the contract compiles in:
+[LICENSE](LICENSE) and [NOTICE](NOTICE).

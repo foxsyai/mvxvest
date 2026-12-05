@@ -1,0 +1,23 @@
+mvxvest
+Copyright 2026 Foxsy AI
+
+mvxvest is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, version 3 only. It is distributed WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See LICENSE for the full text.
+
+The contract (contracts/vesting) was written from scratch for this project. It compiles in the
+MultiversX framework, multiversx-sc (https://github.com/multiversx/mx-sdk-rs), licensed GPL-3.0-only,
+which is why mvxvest carries the same licence. Pulsar Money's vesting contract
+(https://github.com/javi4554/pulsar-contract, GPL-3.0) was studied for ideas; none of its code is used.
+
+The site (dapp/) reuses the plumbing of mvxsafe (https://github.com/foxsyai/mvxsafe, same authors),
+which began as a copy of the MultiversX dApp template, mx-template-dapp
+(https://github.com/multiversx/mx-template-dapp), licensed GPL-3.0-or-later.
+
+Not covered by the licence:
+- dapp/src/assets/fonts: the Satoshi typeface by the Indian Type Foundry, from Fontshare
+  (https://www.fontshare.com/fonts/satoshi), under the ITF Free Font License.
+- The names mvxvest and FOXSY and their marks (the fox head, the key images in dapp/public/nft and the
+  icons in dapp/public): all rights reserved by Foxsy AI. A fork is welcome under another name and with
+  its own images.
