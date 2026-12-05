@@ -7,7 +7,7 @@ body:
       value: |
         Thank you for helping mvxvest get better.
 
-        **This page is public. Never paste your recovery words, a private key, a PEM or keystore file or a password here.**
+        **This page is public. Never paste your recovery words, a private key, a PEM or keystore file or a password here.** Nobody from mvxvest will ever ask for them or send you anything to sign. Nobody from the team writes to you first or sends you to another site to connect your wallet. The only sites are mvxvest.io and devnet.mvxvest.io.
   - type: textarea
     id: idea
     attributes:

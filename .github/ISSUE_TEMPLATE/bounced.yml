@@ -1,0 +1,60 @@
+name: A key or a payout came back
+description: A claim or a cancel was refused by the receiving address. The contract now holds the tokens or the key; only the owners can send them on.
+title: "Came back: vesting "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public. Never paste your recovery words, a private key, a PEM or keystore file or a password here.** Nobody from mvxvest will ever ask for them. The team never sends you anything to sign: no link, no file, no transaction. Nobody from the team writes to you first or sends you to another site to connect your wallet. The only sites are mvxvest.io and devnet.mvxvest.io.
+
+        **Who gets it.** The owners send a key or a payout only to the address that the refused transaction was paying, as the chain records it. They send it once that address can receive again: the token's issuer unfroze it or the smart contract can now take payments.
+
+        **Another address** counts only after a transaction sent from that same address names it. You make that transaction yourself in your own wallet; for a smart contract it comes from the contract or from its owner. Each owner reads it on the explorer alone. How it must look is in the [runbook](https://github.com/foxsyai/mvxvest/blob/main/docs/DEPLOY.md#incident-runbook).
+
+        An address written in this issue or in a comment is never proof, whoever writes it: anyone can read a refused payout on the explorer and write first.
+  - type: dropdown
+    id: site
+    attributes:
+      label: Network
+      options:
+        - Mainnet (mvxvest.io)
+        - Devnet (devnet.mvxvest.io)
+    validations:
+      required: true
+  - type: input
+    id: vesting
+    attributes:
+      label: Vesting number
+      placeholder: "12"
+    validations:
+      required: true
+  - type: input
+    id: refused
+    attributes:
+      label: The transaction that came back
+      description: Its hash or its link on the explorer. The chain shows which address it was paying.
+    validations:
+      required: true
+  - type: dropdown
+    id: receive
+    attributes:
+      label: Can that address receive again?
+      options:
+        - "Yes"
+        - "No: I sent a transaction from it that names another address"
+        - "No: I will send one"
+        - I do not know
+    validations:
+      required: true
+  - type: input
+    id: proof
+    attributes:
+      label: The transaction from that address that names another one (optional)
+      description: Its hash or its link on the explorer. Leave this empty if the address can receive again.
+  - type: checkboxes
+    id: rule
+    attributes:
+      label: The rule
+      options:
+        - label: I understand that it goes only to the address the chain shows. Another address counts only if this one names it in a transaction of its own.
+          required: true

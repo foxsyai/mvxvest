@@ -7,7 +7,9 @@ body:
       value: |
         Thank you for taking the time to tell us.
 
-        **This page is public. Never paste your recovery words, a private key, a PEM or keystore file, a password or a sign-in token here.** Nobody from mvxvest will ever ask for them. Addresses, vesting numbers and transaction hashes are public and fine.
+        **This page is public. Never paste your recovery words, a private key, a PEM or keystore file, a password or a sign-in token here.** Nobody from mvxvest will ever ask for them. The team never sends you anything to sign: no link, no file, no transaction. Nobody from the team writes to you first or sends you to another site to connect your wallet. The only sites are mvxvest.io and devnet.mvxvest.io. Addresses, vesting numbers and transaction hashes are public and fine.
+
+        A key or a payout came back to the contract? Use the form [A key or a payout came back](https://github.com/foxsyai/mvxvest/issues/new?template=bounced.yml) instead.
 
         Found a way to take, block or redirect locked tokens? Or to make someone sign something other than what they read? Report it privately instead: see [SECURITY.md](https://github.com/foxsyai/mvxvest/blob/main/SECURITY.md).
   - type: dropdown
