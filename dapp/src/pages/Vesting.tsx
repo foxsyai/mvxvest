@@ -34,15 +34,41 @@ import {
 } from 'hooks';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import { describeCurve, STATUS_LABEL, statusOf } from 'vesting/describe';
-import { isVestingNumber } from 'vesting/identifiers';
+import { isVestingNumber, keyId } from 'vesting/identifiers';
 import { nextRelease } from 'vesting/schedule';
 
-const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+const Fact = ({
+  label,
+  children
+}: {
+  label: ReactNode;
+  children: ReactNode;
+}) => (
   <div>
     <dt className='text-xs text-muted'>{label}</dt>
     <dd className='mt-0.5'>{children}</dd>
   </div>
 );
+
+/**
+ * A key by its identifier, as a wallet, the explorer and a marketplace show it
+ * (VESTKEY-f56bea-0a): never the collection and a decimal number, which reads
+ * as the identifier of another key (sixth audit, A6-RED-04).
+ */
+const KeyName = ({
+  collection,
+  nonce
+}: {
+  collection: string;
+  nonce: number;
+}) => {
+  const id = keyId(collection, nonce);
+  return (
+    <span className='break-all font-mono'>
+      <ExplorerLink path={`/nfts/${id}`}>{id}</ExplorerLink>
+    </span>
+  );
+};
 
 /**
  * A key sent to a smart contract that could not take it comes back to the
@@ -654,7 +680,15 @@ const VestingView = () => {
         <h2 className='font-bold'>Keys and people</h2>
         <dl className='grid gap-4 sm:grid-cols-2'>
           <Fact
-            label={`Claim key (${data.data!.collections.claim} #${v.claimNonce})`}
+            label={
+              <>
+                Claim key{' '}
+                <KeyName
+                  collection={data.data!.collections.claim}
+                  nonce={v.claimNonce}
+                />
+              </>
+            }
           >
             {claimHolder === undefined ? (
               <span className='text-muted'>could not be read right now</span>
@@ -674,9 +708,17 @@ const VestingView = () => {
           </Fact>
           <Fact
             label={
-              v.cancelNonce
-                ? `Cancel key (${data.data!.collections.cancel} #${v.cancelNonce})`
-                : 'Cancel key'
+              v.cancelNonce ? (
+                <>
+                  Cancel key{' '}
+                  <KeyName
+                    collection={data.data!.collections.cancel}
+                    nonce={v.cancelNonce}
+                  />
+                </>
+              ) : (
+                'Cancel key'
+              )
             }
           >
             {!v.cancelable ? (

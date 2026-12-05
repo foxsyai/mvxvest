@@ -515,7 +515,7 @@ export interface RefusedPayout {
   /** The tokens that came back, with their vestings. */
   tokens: TokenVestings[];
   /** Keys that came back. held: at the contract now; null: could not be read. */
-  keys: { nonce: number; held: boolean | null }[];
+  keys: { collection: string; nonce: number; held: boolean | null }[];
   /** Every vesting it was for: all that is known if the results show nothing. */
   ids: number[];
 }
@@ -551,6 +551,7 @@ export const refusedPayouts = async (
       tokens: refusal?.tokens ?? [],
       keys: await Promise.all(
         (refusal?.keys ?? []).map(async ({ collection, nonce }) => ({
+          collection,
           nonce,
           held: await keyHolder(collection, nonce).then(
             (holder) => holder === contractAddress,

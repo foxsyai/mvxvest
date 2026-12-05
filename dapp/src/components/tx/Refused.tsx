@@ -10,6 +10,7 @@ import { refusedPayouts } from 'chain/reads';
 import { ExplorerLink, Notice, When } from 'components/ui';
 import { GITHUB_REPO_URL } from 'config';
 import { useAsync } from 'hooks';
+import { keyId } from 'vesting/identifiers';
 
 /** Who can send it back, and how to reach them. */
 export const OwnersOnly = () => (
@@ -33,8 +34,12 @@ const listOf = (items: string[]) =>
     ? (items[0] ?? '')
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
-const keysOf = (keys: { nonce: number }[]) =>
-  listOf(keys.map(({ nonce }) => `claim key #${nonce}`));
+// A key by its identifier, never by a decimal number that reads as another
+// key's identifier (sixth audit, A6-RED-04).
+const keysOf = (keys: { collection: string; nonce: number }[]) =>
+  listOf(
+    keys.map(({ collection, nonce }) => `claim key ${keyId(collection, nonce)}`)
+  );
 
 const wordsOf = ({ bounced, refusal }: TxOutcome): string => {
   if (bounced === 'created')
