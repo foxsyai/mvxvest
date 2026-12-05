@@ -71,6 +71,9 @@ const tickerOf = (identifier: string) => identifier.split('-')[0];
  * API answers for it, which for a collection is "no such token".
  */
 const LookAlike = ({ identifier }: { identifier: string }) => {
+  // The collections the contract mints from, as on the rest of the page
+  // (A6-FRK-03).
+  const keyCollections = useKeyCollections().shown;
   const kind = (['claim', 'cancel'] as const).find(
     (k) =>
       keyCollections[k] &&
