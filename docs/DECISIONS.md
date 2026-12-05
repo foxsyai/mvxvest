@@ -18,6 +18,7 @@ made while building milestone 1.
 | 9 | Mainnet owner | The mvxsafe multisig, contract upgradeable. A single-purpose deployer wallet deploys and sets up the contract, then hands ownership to the multisig with `ChangeOwnerAddress` and sends its leftover EGLD there. The multisig was chosen over self-ownership, which would freeze the contract: no bug fix, no pause, no return of bounced keys. Sebastian chose this on 12 Oct 2026. |
 | 10 | Platform fee (13 Oct 2026; rate set to 0.1% on 14 Oct) | **0.1% of each vesting's amount, in its own token, paid by the creator on top of the deposit**: a 1,000 FOXSY vesting costs 1,001 FOXSY and the beneficiary receives exactly 1,000. The fee goes straight to the owner multisig in the same transaction. **Plus 0.1 EGLD per vesting** (#2's flat fee), against spam: the share of a dust vesting rounds to nothing. 0.1% is what UNCX charges, the one major vesting platform that takes a share of the tokens; Team Finance, Streamflow, Sablier and Hedgey take none. 1% was first agreed, then lowered to match the market. The multisig can change both by vote, with the rate capped in code (2%) as the EGLD fee is (1 EGLD). Needs a contract upgrade, which ships with the next audit rounds; until then creating is free. |
 | 11 | Version 3 (21 Oct 2026) | After the fourth audit Sebastian chose to build version 3, then audit it, rehearse it on devnet and put it to the multisig's vote. A claim key shows what has been claimed: each claim that pays rewrites the returned key's name (`, 25% claimed`) and attributes (`;claimed:<units>`) with `ESDTMetaDataUpdate`, while the contract holds it. A cancelable vesting's claim key says so in its name from the mint. The name was chosen over the attributes alone because marketplaces show the name. The owner can turn the stamp off (`setKeyStamping`), so a change of the protocol's metadata update can never stop claims until an upgrade. Rejected: burning and re-minting the key at each claim (a new nonce each time, half as many keys per claim, nonce chains in the dApp); making the collections dynamic (refused by the protocol for these collections). |
+| 12 | A total no transfer can pay (sixth audit, A6-FND-02, 5 Dec 2026) | **No upgrade for it now; closed at the next contract upgrade.** `create` accepts a total longer than 100 bytes (more than 2^800 units, which only a token minted for the purpose can hold). It comes in as two transfers, but a claim or a cancel pays each token in one transfer and the protocol refuses one of more than 100 bytes, so that vesting's own tokens can stay locked for good; nobody else's money is touched. Version 4 stays live; the next upgrade, whatever it is for, adds the check (`create` refuses a total of more than 100 bytes). Until then the test that proves it is ignored with this reason ([CONTRACT_SPEC.md](CONTRACT_SPEC.md) section 5, [BACKLOG.md](BACKLOG.md)). |
 
 ## Design choices (milestone 1)
 
@@ -43,9 +44,10 @@ made while building milestone 1.
   creator recover keys was the source of a finding in every review. With an
   upgradeable contract the multisig is trusted anyway, so this adds no new
   trust.
-- **Limits:** 120 tranches, 50 vestings per batch or 33 cancelable ones (the
-  network's limit of about 100 built-in calls per transaction, measured on
-  devnet; see MEASUREMENTS.md), 64-byte labels, 30-year horizon, pages of 100.
+- **Limits:** 120 tranches, 49 vestings per batch or 32 cancelable ones (the
+  network's limit of 100 built-in calls per transaction: 50 and 33 would make
+  101, measured on devnet; see MEASUREMENTS.md), 64-byte labels, 30-year
+  horizon, pages of 100.
 - **Keys cannot be burned by holders:** new collections get the protocol's
   `ESDTRoleBurnForAll`; `disableKeyBurnByHolders` removes it, so nobody can
   destroy a claim key and lock a vesting forever by accident.

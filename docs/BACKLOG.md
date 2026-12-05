@@ -19,6 +19,10 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
    - the reviewer's prompt is written for each project (the vesting contract and its money paths; the multisig and signing).
    Sebastian sets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN_BACKUP` on both repos and installs the checks App. mvxvest first, then mvxsafe through a pull request, coordinated with its agent.
 
+## From the sixth audit
+
+- **At the next contract upgrade** (A6-FND-02): `create` refuses a total of more than 100 bytes, which no single transfer can pay out ([CONTRACT_SPEC.md](CONTRACT_SPEC.md) section 5, [DECISIONS.md](DECISIONS.md) #12). Then remove the `#[ignore]` of `finding_create_refuses_a_total_no_transfer_can_pay` in `contracts/vesting/tests/audit6_funds_fnd_02.rs`; it must pass. No upgrade is made for this alone.
+
 ## From the fifth audit
 
 - ~~**The upgrade to version 4**~~ (RT-1, PROTO-1, KEYS-1): live on mainnet since 1 Nov 2026, voted by the owners (MAINNET.md).

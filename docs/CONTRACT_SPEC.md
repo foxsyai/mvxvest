@@ -252,13 +252,26 @@ every payout is booked, while `getSurplus` stops at 0) and `isKeyStamping`.
   in any case; see [DECISIONS.md](DECISIONS.md).)
 - **No dead ends:** every path ends claimable or refunded. A key that bounced
   can be recovered; a payout that bounced shows up as surplus and the owner
-  can return it to whom the events show it belongs. So does a token fee the
+  can return it to whom the events show it belongs (to another address only
+  on proof from that one, as the incident runbook in DEPLOY.md says). So does a token fee the
   owner could not receive. (`tokenFeePaid` means sent: across shards, a
   bounce comes back later as surplus.) The owner must be payable by smart
   contracts. Otherwise every fee bounces; in the owner's own shard every
   fee-paying creation fails. A wallet frozen for a token bounces that token in
   another shard: since version 4 the holder keeps the key and each later claim
   pays that token into surplus until the issuer lifts the freeze.
+  **One known exception, closed at the next contract upgrade** (sixth audit,
+  A6-FND-02): `create` accepts a total longer than 100 bytes, more than 2^800
+  units, which only a token minted for the purpose can hold. It comes in as
+  two transfers, but a claim or a cancel pays each token in one transfer and
+  the protocol refuses one of more than 100 bytes. What that vesting still
+  owes can then stay locked for good, booked as owed, so `recoverSurplus`
+  cannot return it either; nobody else's money is touched. Version 4 is not
+  upgraded for it alone ([DECISIONS.md](DECISIONS.md) #12): the next upgrade
+  makes `create` refuse such a total. Until then the test
+  `finding_create_refuses_a_total_no_transfer_can_pay`
+  (`contracts/vesting/tests/audit6_funds_fnd_02.rs`) is ignored with that
+  reason.
 - **Tokens with special roles:** ESDT has no transfer fees, so the amount
   received is the amount sent. A token whose issuer can freeze, wipe or pause
   it (or that has a transfer role) can still be blocked by its issuer; the

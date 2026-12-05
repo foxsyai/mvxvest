@@ -1,0 +1,108 @@
+{
+  "name": "audit6 FUNDS A6-FND-02, finding (fails on ea6ca29): create accepts a total above the 100 bytes one ESDT transfer carries, when the payment is split over two entries; the vesting can then never be claimed once more than 100 bytes are due at once, nor cancelled while more than 100 bytes are unvested",
+  "steps": [
+    {
+      "step": "setState",
+      "accounts": {
+        "address:owner": {
+          "nonce": "1",
+          "balance": "0"
+        },
+        "address:creator": {
+          "nonce": "1",
+          "balance": "0",
+          "esdt": {
+            "str:BIG-a1b2c3": "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "address:alice": {
+          "nonce": "0",
+          "balance": "0"
+        },
+        "sc:mvxvest": {
+          "nonce": "0",
+          "balance": "0",
+          "code": "mxsc:../output/mvxvest.mxsc.json",
+          "codeMetadata": "0x0500",
+          "owner": "address:owner",
+          "storage": {
+            "str:claimKey": "str:VESTKEY-123456",
+            "str:cancelKey": "str:VESTCANCEL-123456"
+          },
+          "esdt": {
+            "str:VESTKEY-123456": {
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn",
+                "ESDTRoleNFTUpdate"
+              ],
+              "lastNonce": "0"
+            },
+            "str:VESTCANCEL-123456": {
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn"
+              ],
+              "lastNonce": "0"
+            }
+          }
+        }
+      },
+      "currentBlockInfo": {
+        "blockTimestamp": "1767225600"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "create-a-total-no-transfer-can-pay",
+      "comment": "2^800 units, 101 bytes, paid as 2^800 - 1 and 1 in one multi-transfer and vested at once. The protocol carries at most 100 bytes of a token in one transfer, so no claim and no cancel of this vesting can ever pay: create must refuse it",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "create",
+        "arguments": [
+          "address:alice",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "true",
+          "str:big"
+        ],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "*"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-was-created",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    }
+  ]
+}
