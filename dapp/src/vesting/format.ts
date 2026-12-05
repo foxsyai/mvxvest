@@ -41,13 +41,26 @@ export const formatAmountExact = (units: bigint, decimals: number) =>
  * and a paste from one carries it). So a point followed by exactly three
  * digits, after 1 to 3 digits that do not start with 0, is refused too: write
  * 10000, or 10.0 for ten. ("0.125" and "2.5" are fine.)
+ *
+ * A space, a no-break space or an underscore only groups the whole
+ * number in threes, one between each group: "1 000 000.5". "10 00", two
+ * spaces or a space among the decimals are refused: digits that a text box
+ * wraps onto the next row must never join the amount above (sixth audit,
+ * A6-SGN-02). The CSV reader refuses any space but a plain one before an
+ * amount gets here.
  */
 export const amountProblem = (
   text: string,
   decimals: number
 ): string | null => {
-  const clean = text.trim().replace(/[_\s]/g, '');
-  if (!clean) return 'empty';
+  const trimmed = text.trim();
+  if (!trimmed) return 'empty';
+  if (
+    /[\s_]/.test(trimmed) &&
+    !/^\d{1,3}([ \u00A0_])\d{3}(?:\1\d{3})*(?:\.\d*)?$/.test(trimmed)
+  )
+    return 'a space or an underscore may only group thousands, like 1 000 000';
+  const clean = trimmed.replace(/[ \u00A0_]/g, '');
   if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(clean)) {
     const whole = clean.replace(/\./g, '');
     return clean.split('.').length > 2
@@ -78,7 +91,7 @@ export const amountProblem = (
  */
 export const parseAmount = (text: string, decimals: number): bigint | null => {
   if (amountProblem(text, decimals) !== null) return null;
-  const clean = text.trim().replace(/[,_\s]/g, '');
+  const clean = text.trim().replace(/[, \u00A0_]/g, '');
   const [whole, fraction = ''] = clean.split('.');
   const digits = (fraction + '0'.repeat(decimals)).slice(0, decimals);
   return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(digits || '0');
