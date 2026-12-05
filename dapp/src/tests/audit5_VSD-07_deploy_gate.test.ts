@@ -21,7 +21,9 @@
 // All three were found and closed in mvxsafe's deploy.sh on 21 Oct 2026
 // (OPX-01, OPX-07, OPX-02). deploy.sh's own gate, from its network check up
 // to the install step, runs verbatim in a throwaway repository with a bare
-// origin. The control passes today; the other three fail on 26b0d4c.
+// origin. The control passes today; the other three fail on 26b0d4c. The
+// install step starts with the lockfile check since the sixth audit
+// (A6-RED-01), which needs the repository's scripts/ci: the gate ends there.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -37,7 +39,12 @@ import { join } from 'node:path';
 const script = readFileSync(join(__dirname, '..', '..', 'deploy.sh'), 'utf8');
 const lines = script.split('\n');
 const from = lines.findIndex((l) => l.includes('case "$NETWORK" in'));
-const to = lines.findIndex((l) => l.includes('pnpm install --frozen-lockfile'));
+const to = lines.findIndex(
+  (l, i) =>
+    i > from &&
+    (l.includes('lockfile_sources.sh') ||
+      l.includes('pnpm install --frozen-lockfile'))
+);
 if (from < 0 || to < 0 || to <= from)
   throw new Error(
     'deploy.sh no longer has the gate between the network check and the install'
