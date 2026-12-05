@@ -9,7 +9,7 @@
 # the name and the version only; `minimumReleaseAge` does not apply. A list of allowed hosts would not do: the
 # address may be another package's file on registry.npmjs.org itself.
 #
-# Here every package comes from the registry by its name and version, checked against its integrity, and nothing
+# Here every package comes from the registry by its name and version, checked against its integrity: nothing
 # else. pnpm writes both lockfiles of this repository that way, so this refuses a lockfile in which:
 #   1. a line that names a resolution is not exactly `    resolution: {integrity: sha512-<base64>}`;
 #   2. a line names a tarball, a git source or a local path (link:, file:);
@@ -39,7 +39,7 @@ for lock in "$@"; do
   #    letter, digit, dot, dash or slash beside it) is not caught.
   named="$(grep -aE '(^|[^A-Za-z0-9._@/-])resolution([^A-Za-z0-9._-]|$)' <<<"$lines" |
     grep -avE '^[0-9]+:    resolution: \{integrity: sha512-[A-Za-z0-9+/]+={0,2}\}$' || true)"
-  # 2. A download address, a git source or a local path: the words, or a protocol before a value (`link:../x`,
+  # 2. A download address, a git source or a local path: the words; also a protocol before a value (`link:../x`,
   #    `foo@github:x/y`), so that keys such as `get-caller-file: 2.0.5` stay allowed.
   sources="$(grep -aiE "tarball|codeload|git\+[a-z]|git://|(^|[[:space:]@'{,])(link|file|github|gitlab|bitbucket):[^[:space:]]" <<<"$lines" || true)"
   # 3. YAML escapes.

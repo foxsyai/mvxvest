@@ -39,7 +39,7 @@ fi
 # untracked file in dapp/ (Vite copies all of public/ into the build), and a
 # commit that origin/main already contains.
 #
-# The commit is read once, here, and everything below is held to it. The gates
+# The commit is read once, here; everything below is held to it. The gates
 # on the working copy run now and again right after the build: the install, the
 # audit, the tests and the build take minutes. A file written or a commit made
 # in that time used to ship under this commit's name (sixth audit, A6-OPS-05).
@@ -103,7 +103,7 @@ store_dir=()
 linked_from="$(sed -n 's/^storeDir: //p' node_modules/.modules.yaml 2>/dev/null || true)"
 [ -z "$linked_from" ] || store_dir=(--store-dir "$linked_from")
 pnpm store status "${store_dir[@]}" ||
-  { echo "REFUSING: pnpm store status did not pass (above): installed packages differ from what was unpacked, or it could not check them. If they differ, something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
+  { echo "REFUSING: pnpm store status did not pass (above): either installed packages differ from what was unpacked or it could not check them. If they differ, something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
 
 # The site must know the code its network runs, or every visitor gets the red
 # banner. CI checks the same, but a maintainer's merge can skip CI (fifth audit,
