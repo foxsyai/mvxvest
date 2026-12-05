@@ -76,8 +76,9 @@ maintainer adds the label `merge-check`. That starts two checks, which must both
 A maintainer then reads it and merges. After a new commit, the label is removed and added again, since
 GitHub starts the checks only when a label is added. A change to what judges a pull request is checked by
 hand, since the checks cannot judge themselves: `.github/`, `scripts/ci/`, the secret scan's settings
-(`.gitleaks.toml`, `.gitleaksignore`) and the files that steer the AI review (`CLAUDE.md`,
-`CLAUDE.local.md`, `AGENTS.md`, `.claude/`, `.mcp.json`).
+(`.gitleaks.toml`, `.gitleaksignore`), the files that steer the AI review (`CLAUDE.md`,
+`CLAUDE.local.md`, `AGENTS.md`, `.claude/`, `.mcp.json`) and the signed releases' tools and key
+(`scripts/release/`, `release-key.pub`).
 
 ## Licence
 
