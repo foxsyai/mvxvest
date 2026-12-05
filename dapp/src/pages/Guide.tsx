@@ -2,18 +2,23 @@ import { Address } from '@multiversx/sdk-core';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { vesting as client } from 'chain/vesting';
-import { Card, ExplorerLink, PageTitle } from 'components/ui';
+import { Card, ExplorerLink, Info, PageTitle } from 'components/ui';
 import {
   contractAddress,
   contractCodeHashes,
   GITHUB_REPO_URL,
   keyCollections,
   ownerMultisig,
-  ownerQuorum,
   ownerSigners,
   ownerSignersDistinct
 } from 'config';
-import { useAsync, useKeyStamping } from 'hooks';
+import {
+  sameMembers,
+  useAsync,
+  useKeyCollections,
+  useKeyStamping,
+  useOwnerFacts
+} from 'hooks';
 import { percentOf } from 'vesting/fees';
 import { formatAmount } from 'vesting/format';
 import { keyId } from 'vesting/identifiers';
@@ -168,14 +173,99 @@ const Fact = ({
  */
 const CONTRACT_HEX_COMMON = '00000000000000000500';
 
+/** What the chain says about the owner this build names (sixth audit, A6-FRK-01). */
+const Owner = () => {
+  const { facts, failed } = useOwnerFacts();
+  const explorer = `/accounts/${ownerMultisig}`;
+  if (!ownerMultisig)
+    return (
+      <Fact label='Owner'>
+        <span className='font-sans text-muted'>
+          not named in this build, so not checked
+        </span>
+      </Fact>
+    );
+  if (facts?.kind === 'wallet')
+    return (
+      <Fact
+        label='Owner: one wallet, which can upgrade the contract alone'
+        path={explorer}
+      >
+        {ownerMultisig}
+      </Fact>
+    );
+  if (facts?.kind === 'contract')
+    return (
+      <Fact
+        label='Owner: a contract that does not answer as a multisig'
+        path={explorer}
+      >
+        {ownerMultisig}
+      </Fact>
+    );
+  if (facts?.kind === 'multisig')
+    return (
+      <>
+        <Fact label='Owner, a multisig' path={explorer}>
+          {ownerMultisig}
+        </Fact>
+        <Fact label='Owner quorum'>
+          {facts.quorum} of {facts.board.length} signatures
+        </Fact>
+        <div className='sm:col-span-2'>
+          <dt className='text-xs text-muted'>
+            The owner&apos;s signers
+            {/* A statement of the build, made only of the signers the chain
+                confirms. */}
+            {ownerSignersDistinct &&
+              sameMembers(facts.board, ownerSigners) &&
+              `, ${facts.board.length} different people`}
+          </dt>
+          <dd className='mt-0.5 space-y-0.5 font-mono text-sm break-all'>
+            {facts.board.map((signer) => (
+              <div key={signer}>{signer}</div>
+            ))}
+          </dd>
+        </div>
+      </>
+    );
+  // Unread or unreadable: nothing about the owner is taken from the build.
+  return (
+    <>
+      <Fact label='Owner' path={explorer}>
+        {ownerMultisig}
+      </Fact>
+      <Fact label='Owner quorum and signers'>
+        <span className='font-sans text-muted'>
+          {failed
+            ? 'could not be read from the chain right now'
+            : 'reading the chain'}
+        </span>
+      </Fact>
+    </>
+  );
+};
+
 /**
  * The identifiers to compare against: a clone of the site, or a key from a
- * look-alike collection, differs in at least one of them (red team RT8).
+ * look-alike collection, differs in at least one of them (red team RT8). The
+ * collections and the owner's quorum and signers are the chain's (sixth
+ * audit, A6-FRK-01 and A6-FRK-03).
  */
-const Verify = () =>
-  contractAddress ? (
+const Verify = () => {
+  const collections = useKeyCollections().shown;
+  if (!contractAddress) return null;
+  return (
     <Card className='md:col-span-2'>
-      <h2 className='font-bold'>Check that it is the real mvxvest</h2>
+      <h2 className='font-bold'>
+        Check that it is the real mvxvest{' '}
+        <Info label='Where these come from'>
+          The owner&apos;s kind, quorum and signers are what the chain says when
+          this page opens. Every page compares them with what this site was
+          built for. It does the same for the code, the owner and the key
+          collections. It warns at the top if one differs.
+        </Info>
+      </h2>
       <dl className='mt-3 grid gap-4 sm:grid-cols-2'>
         <Fact label='Contract' path={`/accounts/${contractAddress}`}>
           {contractAddress}
@@ -186,35 +276,13 @@ const Verify = () =>
         <Fact label='Code hash (reproducible build)' small>
           {contractCodeHashes.join(', ')}
         </Fact>
-        <Fact label='Claim keys' path={`/collections/${keyCollections.claim}`}>
-          {keyCollections.claim}
+        <Fact label='Claim keys' path={`/collections/${collections.claim}`}>
+          {collections.claim}
         </Fact>
-        <Fact
-          label='Cancel keys'
-          path={`/collections/${keyCollections.cancel}`}
-        >
-          {keyCollections.cancel}
+        <Fact label='Cancel keys' path={`/collections/${collections.cancel}`}>
+          {collections.cancel}
         </Fact>
-        <Fact label='Owner, a multisig' path={`/accounts/${ownerMultisig}`}>
-          {ownerMultisig}
-        </Fact>
-        <Fact label='Owner quorum'>
-          {ownerQuorum.signatures} of {ownerQuorum.signers} signatures
-        </Fact>
-        {ownerSigners.length > 0 && (
-          <div className='sm:col-span-2'>
-            <dt className='text-xs text-muted'>
-              The owner&apos;s signers
-              {ownerSignersDistinct &&
-                `, ${ownerSigners.length} different people`}
-            </dt>
-            <dd className='mt-0.5 space-y-0.5 font-mono text-sm break-all'>
-              {ownerSigners.map((signer) => (
-                <div key={signer}>{signer}</div>
-              ))}
-            </dd>
-          </div>
-        )}
+        <Owner />
       </dl>
       <p className='mt-3 text-sm text-muted'>
         A key from any other collection is not from mvxvest, whatever its name
@@ -252,7 +320,8 @@ const Verify = () =>
         too; if it shows fewer, do not sign.
       </p>
     </Card>
-  ) : null;
+  );
+};
 
 export const Guide = () => (
   <div className='mx-auto max-w-3xl'>

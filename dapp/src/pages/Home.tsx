@@ -2,8 +2,7 @@ import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { vesting } from 'chain/vesting';
 import { Card, inputClass } from 'components/ui';
-import { keyCollections } from 'config';
-import { useAsync } from 'hooks';
+import { useAsync, useKeyCollections } from 'hooks';
 import { isVestingNumber, keyId, parseKeyId } from 'vesting/identifiers';
 
 /**
@@ -33,6 +32,9 @@ export const Home = () => {
   const [query, setQuery] = useState('');
   const [problem, setProblem] = useState('');
   const count = useAsync(() => vesting.vestingCount(), []);
+  // The example names the collection the contract mints from (sixth audit,
+  // A6-FRK-03).
+  const collections = useKeyCollections().shown;
 
   const lookup = (event: FormEvent) => {
     event.preventDefault();
@@ -40,7 +42,7 @@ export const Home = () => {
     if (target) navigate(target);
     else
       setProblem(
-        `Enter an erd1 address, a token identifier such as FOXSY-123abc, a vesting number or a key such as ${keyId(keyCollections.claim, 7)}.`
+        `Enter an erd1 address, a token identifier such as FOXSY-123abc, a vesting number or a key such as ${keyId(collections.claim, 7)}.`
       );
   };
 

@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { historyOf, keyHolder } from 'chain/reads';
 import { vesting as client } from 'chain/vesting';
 import { OwnersOnly } from 'components/tx/Refused';
@@ -91,6 +91,8 @@ export const VestingPage = () => {
 const VestingView = () => {
   const params = useParams();
   const id = Number(params.id);
+  // Set by the Key page when a cancel key was looked up (sixth audit, A6-KEY-05).
+  const cancelKeyLookedUp = useSearchParams()[0].get('key') === 'cancel';
   const isLoggedIn = useGetIsLoggedIn();
   const { address } = useGetAccount();
   const [action, setAction] = useState<'claim' | 'cancel' | null>(null);
@@ -251,6 +253,14 @@ const VestingView = () => {
         </Badge>
       </div>
 
+      {/* Someone offered a cancel key reads what the claim key can claim:
+          nothing on this page is theirs to claim (sixth audit, A6-KEY-05). */}
+      {cancelKeyLookedUp && (
+        <Notice tone='warn'>
+          <b>You looked up this vesting&apos;s cancel key.</b> A cancel key
+          cannot claim.
+        </Notice>
+      )}
       {/* The chain's books go on saying "claimed" after a payout was refused
           at the wallet, and the claim key is gone from it: only this page can
           say what really happened (fifth audit, RT-1). */}
