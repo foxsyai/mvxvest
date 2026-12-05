@@ -21,6 +21,16 @@ import { keysHeld } from 'chain/reads';
 const VICTIM = 'erd1u05m7s9u4dthgzzgxd0795kaxpadhj93yv24nydjczw832a66qlsgw5esx';
 const HELD = 10_050;
 
+// The API lists keys by the text of their identifier, not oldest first (sixth
+// audit, A6-KEY-03). A lookup by name answers with the keys held.
+const idOf = (nonce: number) => {
+  const hex = nonce.toString(16);
+  return `VESTKEY-f56bea-${hex.length % 2 ? `0${hex}` : hex}`;
+};
+const listed = Array.from({ length: HELD }, (_, i) => i + 1).sort((a, b) =>
+  idOf(a) < idOf(b) ? -1 : 1
+);
+
 jest.mock('chain/network', () => ({
   apiUrl: 'https://api.multiversx.com',
   api: jest.fn(async (path: string) => {
@@ -35,10 +45,12 @@ jest.mock('chain/network', () => ({
       failure.retryable = false;
       throw failure;
     }
-    return Array.from(
-      { length: Math.max(0, Math.min(size, HELD - from)) },
-      (_, i) => ({ nonce: from + i + 1 })
-    );
+    const names = url.searchParams.get('identifiers')?.split(',');
+    if (names)
+      return listed
+        .filter((nonce) => names.includes(idOf(nonce)))
+        .map((nonce) => ({ nonce }));
+    return listed.slice(from, from + size).map((nonce) => ({ nonce }));
   })
 }));
 

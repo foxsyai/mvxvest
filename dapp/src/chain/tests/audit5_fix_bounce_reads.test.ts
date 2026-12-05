@@ -246,7 +246,7 @@ describe('refusedPayouts', () => {
           { token: 'TFOX-d61b09', ids: [739] },
           { token: 'DUST-959a75', ids: [740] }
         ],
-        keys: [{ nonce: 739, held: false }],
+        keys: [{ collection: 'VESTKEY-8f217c', nonce: 739, held: false }],
         ids: [739, 740]
       }
     ]);

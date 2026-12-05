@@ -106,8 +106,8 @@ const hexOf = (n: number) => {
 
 /** How far the API pages (its search window): from + size at most this. */
 const API_WINDOW = 10_000;
-/** Past the window, how many of the newest keys are asked about by name. */
-const NEWEST_CHECKED = 2_000;
+/** Past the window, at most this many key numbers are asked about by name (200 reads of 100). */
+const BY_NAME_MAX = 20_000;
 
 /** How many keys of `collection` `address` holds. */
 export const keysCount = (address: string, collection: string) =>
@@ -117,15 +117,20 @@ export const keysCount = (address: string, collection: string) =>
 
 /**
  * Nonces of the keys of `collection` that `address` holds. The API lists them
- * oldest first and refuses to page past 10,000, which anyone can reach by
- * sending a wallet dust vestings (red team RT1): past it, the keys of the
- * newest vestings (up to `newestNonce`) are asked about by name, and the rest
- * cannot be listed.
+ * by the text of their identifier, not by age: …-0100 (key 256) comes before
+ * …-02 (key 2). It refuses to page past 10,000, which anyone can reach by
+ * sending a wallet dust vestings (red team RT1). Past the window any key may
+ * be the one left out, an old one as much as a new one (sixth audit,
+ * A6-KEY-03), so every key number up to `newestNonce` that the list did not
+ * return is asked about by name, the newest first and at most BY_NAME_MAX of
+ * them. `newestNonce` is a number or a way to read it, read only past the
+ * window. Whatever is still left out shows as fewer keys listed than held
+ * (KeyWindowNote).
  */
 export const keysHeld = async (
   address: string,
   collection: string,
-  newestNonce?: number
+  newestNonce?: number | (() => Promise<number>)
 ): Promise<number[]> => {
   if (!collection) return [];
   const nonces = new Set<number>();
@@ -142,12 +147,19 @@ export const keysHeld = async (
     if (page.length < 100) break;
   }
   if (full && newestNonce) {
-    const listed = Math.max(...nonces);
-    const lowest = Math.max(listed + 1, newestNonce - NEWEST_CHECKED + 1);
-    for (let top = newestNonce; top >= lowest; top -= 100) {
-      const names: string[] = [];
-      for (let nonce = top; nonce > top - 100 && nonce >= lowest; nonce--)
-        names.push(`${collection}-${hexOf(nonce)}`);
+    const newest =
+      typeof newestNonce === 'function' ? await newestNonce() : newestNonce;
+    const unlisted: number[] = [];
+    for (
+      let nonce = newest;
+      nonce >= 1 && unlisted.length < BY_NAME_MAX;
+      nonce--
+    )
+      if (!nonces.has(nonce)) unlisted.push(nonce);
+    for (let at = 0; at < unlisted.length; at += 100) {
+      const names = unlisted
+        .slice(at, at + 100)
+        .map((nonce) => `${collection}-${hexOf(nonce)}`);
       const held = await api<{ nonce: number }[]>(
         `/accounts/${address}/nfts?identifiers=${names.join(',')}&size=100&fields=nonce`
       );
@@ -515,7 +527,7 @@ export interface RefusedPayout {
   /** The tokens that came back, with their vestings. */
   tokens: TokenVestings[];
   /** Keys that came back. held: at the contract now; null: could not be read. */
-  keys: { nonce: number; held: boolean | null }[];
+  keys: { collection: string; nonce: number; held: boolean | null }[];
   /** Every vesting it was for: all that is known if the results show nothing. */
   ids: number[];
 }
@@ -551,6 +563,7 @@ export const refusedPayouts = async (
       tokens: refusal?.tokens ?? [],
       keys: await Promise.all(
         (refusal?.keys ?? []).map(async ({ collection, nonce }) => ({
+          collection,
           nonce,
           held: await keyHolder(collection, nonce).then(
             (holder) => holder === contractAddress,

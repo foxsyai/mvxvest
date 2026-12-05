@@ -10,21 +10,30 @@ import { refusedPayouts } from 'chain/reads';
 import { ExplorerLink, Notice, When } from 'components/ui';
 import { GITHUB_REPO_URL } from 'config';
 import { useAsync } from 'hooks';
+import { keyId } from 'vesting/identifiers';
 
-/** Who can send it back, and how to reach them. */
+/**
+ * Who can send it back, whose it is and how to reach them. The link opens a
+ * new issue, not the list where anyone writes. The notice says what the team
+ * never asks for, so a fake helper there is told apart (sixth audit,
+ * A6-RED-02).
+ */
 export const OwnersOnly = () => (
   <>
     The money is safe in the contract and nobody else can take it, but only the
-    owners&apos; multisig can send it on, by a vote. To ask for that,{' '}
+    owners&apos; multisig can send it on, by a vote. It belongs to the address
+    it was going to, as the transaction&apos;s events show. To ask for that,{' '}
     <a
-      href={`${GITHUB_REPO_URL}/issues`}
+      href={`${GITHUB_REPO_URL}/issues/new`}
       target='_blank'
       rel='noreferrer'
       className='text-accent hover:underline'
     >
-      open an issue on GitHub
+      open a new issue on GitHub
     </a>{' '}
-    with the link to the transaction.
+    with the link to the transaction. Nobody from mvxvest will ever ask for your
+    secret words or your keys, nor send you a link or a file to sign. Nobody
+    from mvxvest writes to you first.
   </>
 );
 
@@ -33,8 +42,12 @@ const listOf = (items: string[]) =>
     ? (items[0] ?? '')
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
-const keysOf = (keys: { nonce: number }[]) =>
-  listOf(keys.map(({ nonce }) => `claim key #${nonce}`));
+// A key by its identifier, never by a decimal number that reads as another
+// key's identifier (sixth audit, A6-RED-04).
+const keysOf = (keys: { collection: string; nonce: number }[]) =>
+  listOf(
+    keys.map(({ collection, nonce }) => `claim key ${keyId(collection, nonce)}`)
+  );
 
 const wordsOf = ({ bounced, refusal }: TxOutcome): string => {
   if (bounced === 'created')

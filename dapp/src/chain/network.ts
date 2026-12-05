@@ -325,6 +325,16 @@ export const forget = (address: string) => {
   }
 };
 
+// A page that stays open reads again and names what it reads (hooks/useReread),
+// so the read asks the network and not this cache (sixth audit, A6-RED-05).
+if (typeof window !== 'undefined')
+  window.addEventListener('mvxvest:stale', (event) => {
+    const parts = (event as CustomEvent<unknown>).detail;
+    if (!Array.isArray(parts)) return;
+    for (const part of parts)
+      if (typeof part === 'string' && part !== '') forget(part);
+  });
+
 /**
  * A GET that must be fresh, such as the state of a transaction being followed:
  * queued and paced like every other read (a signing panel polls every few

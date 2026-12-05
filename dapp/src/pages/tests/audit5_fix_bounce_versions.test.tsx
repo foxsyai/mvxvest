@@ -180,7 +180,7 @@ describe('the signing panel', () => {
     expect(text).toMatch(/DUST-959a75/);
     expect(text).toMatch(/held by the contract/);
     expect(text).not.toMatch(/Nothing reached|No tokens reached/);
-    expect(text).not.toMatch(/claim key #/);
+    expect(text).not.toMatch(/claim key VEST/);
     expect(text).toMatch(/No claim key came back to the contract/);
   });
 
@@ -189,7 +189,7 @@ describe('the signing panel', () => {
     expect(text).toMatch(/No tokens reached this wallet/);
     expect(text).toMatch(/TFOX-d61b09/);
     expect(text).toMatch(/DUST-959a75/);
-    expect(text).toMatch(/claim key #739 came back/);
+    expect(text).toMatch(/claim key VESTKEY-8f217c-02e3 came back/);
     expect(text).not.toMatch(/Received in this wallet/);
   });
 
@@ -197,7 +197,7 @@ describe('the signing panel', () => {
     const text = await panelText(single.txHash);
     expect(text).toMatch(/No tokens reached this wallet/);
     expect(text).toMatch(/No claim key came back to the contract/);
-    expect(text).not.toMatch(/claim key #/);
+    expect(text).not.toMatch(/claim key VEST/);
     expect(text).not.toMatch(/Received in this wallet/);
   });
 
@@ -233,7 +233,7 @@ describe('My vestings, afterwards', () => {
     expect(text).toMatch(/#742/);
     expect(text).toMatch(/DUST-959a75/);
     expect(text).not.toMatch(/#741/);
-    expect(text).not.toMatch(/claim key #|any key due back/);
+    expect(text).not.toMatch(/claim key VEST|any key due back/);
   });
 
   it('version 3: lists both vestings; the owners have returned the key, so it is not called held', async () => {
@@ -242,21 +242,25 @@ describe('My vestings, afterwards', () => {
     expect(text).toMatch(/#739/);
     expect(text).toMatch(/#740/);
     expect(text).toMatch(/unless the owners have sent/i);
-    expect(text).not.toMatch(/claim key #739/);
+    expect(text).not.toMatch(/claim key VESTKEY-8f217c-02e3/);
   });
 
   it('version 3, with the key still at the contract: says so', async () => {
     chain.txs = { [v3.txHash]: v3 };
     chain.holders['VESTKEY-8f217c-02e3'] = CONTRACT;
     const text = await showMine();
-    expect(text).toMatch(/claim key #739 is held by the contract/);
+    expect(text).toMatch(
+      /claim key VESTKEY-8f217c-02e3 is held by the contract/
+    );
   });
 
   it('a key whose holder could not be read is never called safe or held', async () => {
     chain.txs = { [v3.txHash]: v3 };
     chain.holdersFail = true;
     const text = await showMine();
-    expect(text).toMatch(/claim key #739 came back and may still be held/);
+    expect(text).toMatch(
+      /claim key VESTKEY-8f217c-02e3 came back and may still be held/
+    );
   });
 });
 

@@ -200,18 +200,22 @@ describe('refusedPayouts', () => {
     net.holders[`${COLLECTION}-02e3`] = holder;
     const [entry] = await only(v3);
     expect(entry.tokens.flatMap((token) => token.ids)).toEqual([739, 740]);
-    expect(entry.keys).toEqual([{ nonce: 739, held }]);
+    expect(entry.keys).toEqual([{ collection: COLLECTION, nonce: 739, held }]);
   });
 
   it('a key that was burned since is not held', async () => {
     const [entry] = await only(v3);
-    expect(entry.keys).toEqual([{ nonce: 739, held: false }]);
+    expect(entry.keys).toEqual([
+      { collection: COLLECTION, nonce: 739, held: false }
+    ]);
   });
 
   it('a key that could not be located is unknown', async () => {
     net.holdersFail = true;
     const [entry] = await only(v3);
-    expect(entry.keys).toEqual([{ nonce: 739, held: null }]);
+    expect(entry.keys).toEqual([
+      { collection: COLLECTION, nonce: 739, held: null }
+    ]);
   });
 
   it('a failure whose results do not show what came back names only what it was for', async () => {
