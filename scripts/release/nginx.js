@@ -1,0 +1,162 @@
+// What each host must send, read from scripts/server/nginx-mvxvest.io.conf as the
+// release's commit holds it. The release tool writes the result into the
+// manifest, so the verifier never reads nginx's syntax: it compares answers.
+//
+// Only what this file uses is understood: server blocks, server_name, listen,
+// root, add_header, return, location (=, ^~, ~, ~* and plain prefixes),
+// try_files and expires. Anything else that would change an answer's headers
+// (a location with its own add_header, an expires this reader does not know) is
+// refused rather than guessed.
+
+/** The directives of an nginx file, as a tree: { name, args, block? }. */
+export const parseNginx = (text) => {
+  const tokens = [];
+  const s = String(text);
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) i++;
+    else if (c === '#') while (i < s.length && s[i] !== '\n') i++;
+    else if (c === '{' || c === '}' || c === ';') tokens.push({ t: c, i: i++ });
+    else if (c === '"' || c === "'") {
+      let j = i + 1;
+      let word = '';
+      while (j < s.length && s[j] !== c) {
+        if (s[j] === '\\' && j + 1 < s.length) {
+          word += s[j + 1];
+          j += 2;
+        } else word += s[j++];
+      }
+      if (j >= s.length) throw new Error('the nginx file has a quote that is never closed');
+      tokens.push({ t: 'w', v: word });
+      i = j + 1;
+    } else {
+      let j = i;
+      while (j < s.length && !/[\s;{}]/.test(s[j])) j++;
+      tokens.push({ t: 'w', v: s.slice(i, j) });
+      i = j;
+    }
+  }
+  let at = 0;
+  const block = (nested) => {
+    const list = [];
+    while (at < tokens.length) {
+      const token = tokens[at];
+      if (token.t === '}') {
+        if (!nested) throw new Error('the nginx file closes a block it never opened');
+        at++;
+        return list;
+      }
+      if (token.t !== 'w') throw new Error('the nginx file has a directive with no name');
+      const name = token.v;
+      at++;
+      const args = [];
+      while (at < tokens.length && tokens[at].t === 'w') args.push(tokens[at++].v);
+      const end = tokens[at++];
+      if (!end) throw new Error(`the nginx file ends inside ${name}`);
+      if (end.t === ';') list.push({ name, args });
+      else if (end.t === '{') list.push({ name, args, block: block(true) });
+      else throw new Error(`the nginx file closes a block inside ${name}`);
+    }
+    if (nested) throw new Error('the nginx file leaves a block open');
+    return list;
+  };
+  return block(false);
+};
+
+const directives = (list, name) => list.filter((d) => d.name === name);
+const one = (list, name) => {
+  const found = directives(list, name);
+  if (found.length > 1) throw new Error(`the nginx file gives ${name} twice in one block`);
+  return found[0];
+};
+
+/** The Cache-Control header nginx's `expires` sends; null for none. */
+export const cacheOfExpires = (value) => {
+  if (value === undefined || value === 'off') return null;
+  if (value === 'epoch') return 'no-cache';
+  if (value === 'max') return 'max-age=315360000';
+  const match = /^(-?)(\d+)(ms|s|m|h|d|w|M|y)?$/.exec(value);
+  if (!match) throw new Error(`the nginx file has an expires this tool does not read: ${value}`);
+  if (match[1]) return 'no-cache';
+  const unit = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400, w: 604800, M: 2592000, y: 31536000 }[match[3] ?? 's'];
+  return `max-age=${Math.floor(Number(match[2]) * unit)}`;
+};
+
+const serversOf = (tree) =>
+  directives(tree, 'server').map((server) => {
+    const list = server.block;
+    const listens = directives(list, 'listen').map((d) => d.args);
+    const https = listens.some((args) => args.includes('ssl') || /(^|:)443$/.test(args[0]));
+    const headers = {};
+    for (const d of directives(list, 'add_header')) headers[d.args[0].toLowerCase()] = d.args[1];
+    const locations = directives(list, 'location').map((d) => {
+      const [first, second] = d.args;
+      const location = second === undefined ? { modifier: '', pattern: first } : { modifier: first, pattern: second };
+      if (!['', '=', '^~', '~', '~*'].includes(location.modifier)) throw new Error(`the nginx file has a location this tool does not read: ${d.args.join(' ')}`);
+      if (directives(d.block, 'add_header').length) {
+        throw new Error(`the location ${d.args.join(' ')} has its own add_header, which drops the server's headers there: not supported`);
+      }
+      if (directives(d.block, 'location').length) throw new Error('the nginx file nests a location: not supported');
+      return { ...location, block: d.block };
+    });
+    return {
+      names: one(list, 'server_name')?.args ?? [],
+      https,
+      root: one(list, 'root')?.args[0] ?? null,
+      headers,
+      ret: one(list, 'return')?.args ?? null,
+      locations
+    };
+  });
+
+/** The location nginx picks for a path, by its rules: exact, then the longest prefix (^~ stops there), then regexes in order. */
+const pickLocation = (locations, uri) => {
+  const exact = locations.find((l) => l.modifier === '=' && l.pattern === uri);
+  if (exact) return exact;
+  const prefix = locations
+    .filter((l) => (l.modifier === '' || l.modifier === '^~') && uri.startsWith(l.pattern))
+    .sort((a, b) => b.pattern.length - a.pattern.length)[0];
+  if (prefix?.modifier === '^~') return prefix;
+  const regex = locations.find((l) => (l.modifier === '~' || l.modifier === '~*') && new RegExp(l.pattern, l.modifier === '~*' ? 'i' : '').test(uri));
+  return regex ?? prefix ?? null;
+};
+
+const locationCache = (location) => cacheOfExpires(location ? one(location.block, 'expires')?.args[0] : undefined);
+
+/**
+ * What one host must send: the headers of every answer, the cache rule of each
+ * path and the redirects that lead to it. Throws when the file serves no
+ * such host from a folder.
+ */
+export const hostRules = (text, host) => {
+  const servers = serversOf(parseNginx(text));
+  const site = servers.filter((s) => s.https && s.root && s.names.includes(host));
+  if (site.length !== 1) throw new Error(`the nginx file serves ${host} from a folder in ${site.length} server blocks, not exactly one`);
+  const [server] = site;
+  const cacheOf = (path) => {
+    const location = pickLocation(server.locations, `/${path}`);
+    if (location && one(location.block, 'return')) throw new Error(`/${path} is a redirect in the nginx file, not a file`);
+    return locationCache(location);
+  };
+  // A route of the single page app is no file: try_files ends in the document,
+  // which nginx then serves under its own location's rules.
+  const root = pickLocation(server.locations, '/');
+  const fallback = root ? one(root.block, 'try_files')?.args.at(-1) : undefined;
+  if (fallback !== '/index.html') throw new Error(`the nginx file does not answer routes of ${host} with /index.html`);
+  const target = `https://${host}/`;
+  const redirects = [];
+  for (const other of servers) {
+    let rule = other.ret;
+    if (!rule && !other.root) {
+      const slash = other.locations.find((l) => l.modifier === '' && l.pattern === '/');
+      rule = slash ? one(slash.block, 'return')?.args ?? null : null;
+    }
+    if (!rule || rule[1] !== `https://${host}$request_uri`) continue;
+    for (const name of other.names) {
+      redirects.push({ from: `${other.https ? 'https' : 'http'}://${name}/`, status: Number(rule[0]), location: target, headers: other.headers });
+    }
+  }
+  redirects.sort((a, b) => (a.from < b.from ? -1 : 1));
+  return { headers: server.headers, cacheOf, documentCache: cacheOf('index.html'), redirects };
+};
