@@ -51,12 +51,38 @@ export const Token = () => {
         <PageTitle back title='Token' />
         <Notice tone='warn'>
           {keys
-            ? `This is mvxvest's collection of ${keys} keys, not a token. Look a key up by its full identifier, such as ${keyId(identifier, 7)}, or by its vesting number.`
+            ? `This is mvxvest's collection of ${keys} keys, not a token. Look a key up by its full identifier (such as ${keyId(identifier, 7)}) or by its vesting number.`
             : 'Not a token identifier. One looks like FOXSY-5d5f3e: a ticker, a dash and six letters or digits.'}
         </Notice>
       </div>
     );
   return <TokenView key={identifier} identifier={identifier} />;
+};
+
+/** The ticker of an identifier: what comes before the dash. */
+const tickerOf = (identifier: string) => identifier.split('-')[0];
+
+/**
+ * Another collection with the ticker of one of mvxvest's key collections, as
+ * a marketplace shows it, is a look-alike: anyone can issue one whose keys
+ * carry the real names (sixth audit, A6-FRK-08). Shown above whatever the
+ * API answers for it, which for a collection is "no such token".
+ */
+const LookAlike = ({ identifier }: { identifier: string }) => {
+  const kind = (['claim', 'cancel'] as const).find(
+    (k) =>
+      keyCollections[k] &&
+      keyCollections[k] !== identifier &&
+      tickerOf(keyCollections[k]) === tickerOf(identifier)
+  );
+  if (!kind) return null;
+  return (
+    <Notice tone='warn'>
+      Not one of mvxvest&apos;s key collections on this network. mvxvest&apos;s{' '}
+      {kind} keys are {keyCollections[kind]}: another collection with the same
+      ticker is a look-alike, whatever its keys&apos; names or pictures say.
+    </Notice>
+  );
 };
 
 const runsCancelable = (v: Vesting) => v.cancelable && v.cancelledAt === 0;
@@ -79,6 +105,7 @@ const TokenView = ({ identifier }: { identifier: string }) => {
     return (
       <div className='space-y-4'>
         <PageTitle back title={identifier} />
+        <LookAlike identifier={identifier} />
         {token.missing ? (
           <Notice tone='warn'>No such token on this network.</Notice>
         ) : failed ? (
@@ -139,6 +166,7 @@ const TokenView = ({ identifier }: { identifier: string }) => {
         lead={`${identifier}${token.verified === false ? ' (unverified: no registered logo or description)' : ''} · ${count.toLocaleString('en-US')} vestings`}
         info='Every vesting of this token, read from the contract.'
       />
+      <LookAlike identifier={identifier} />
       <ShortfallNotice
         shortfall={shortfall}
         failed={shortfallUnread}

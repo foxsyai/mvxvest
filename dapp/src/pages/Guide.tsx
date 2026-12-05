@@ -441,11 +441,15 @@ export const Guide = () => (
         The claim key is an ordinary NFT: send it from your wallet to another
         address and the right to claim goes with it. Whoever holds it now
         claims; nothing else changes. <KeyNameOnSale /> before buying one, look
-        its vesting up here right before paying, by its number or by the
-        key&apos;s identifier ({keyId(keyCollections.claim, 7)}
+        its vesting up here right before paying, by the key&apos;s full
+        identifier ({keyId(keyCollections.claim, 7)}
         ), for what was claimed, what is still claimable and who holds the
-        cancel key. Whoever holds a cancel key can stop the vesting at any
-        moment and keep what has not vested by then.
+        cancel key. The vesting&apos;s number or the key&apos;s name alone
+        proves nothing: a look-alike key from another collection carries the
+        same name and number. Never leave an offer on a claim key or on the
+        collection: an offer is paid when the holder accepts it, which can be
+        right after they claimed. Whoever holds a cancel key can stop the
+        vesting at any moment and keep what has not vested by then.
       </p>
     </Step>
 
@@ -495,7 +499,9 @@ export const Guide = () => (
         multisig and replaces the code: every promise on this page holds for the
         code as it is; beyond it, you trust the multisig and its signers (named
         below). Each version is a reproducible build whose code hash anyone can
-        check (below).
+        check (below). An upgrade keeps the same address and the same keys, so
+        there is never anything to move: a message that asks you to send a key
+        to a new contract is a scam.
       </li>
       <li>
         <b className='text-ink'>Smart contracts as beneficiaries.</b> A smart
@@ -528,7 +534,9 @@ export const Guide = () => (
       </li>
       <li>
         <b className='text-ink'>Your keys never reach this site.</b> Every
-        transaction is signed in your own wallet. The source is{' '}
+        transaction is signed in your own wallet. Nobody from mvxvest will ever
+        message you to ask for a key, your secret words or a signature. The
+        source is{' '}
         <a
           href={GITHUB_REPO_URL}
           target='_blank'
