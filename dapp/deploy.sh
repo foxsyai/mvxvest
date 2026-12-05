@@ -34,9 +34,10 @@ fi
 
 # What goes live must be what is on GitHub, on every network (the guide's
 # pictures come from devnet, and both sites show their commit): no changed or
-# untracked file in dapp/ (Vite copies all of public/ into the build), and a
-# commit that origin/main already contains.
-[ -z "$(git status --porcelain --untracked-files=all -- .)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- .; exit 1; }
+# untracked file in dapp/ (Vite copies all of public/ into the build) or in the
+# nginx file (the build writes its content policy into the page: sixth audit,
+# A6-FRK-07); a commit that origin/main already contains.
+[ -z "$(git status --porcelain --untracked-files=all -- . :/scripts/server/nginx-mvxvest.io.conf)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- . :/scripts/server/nginx-mvxvest.io.conf; exit 1; }
 git fetch -q origin main
 git merge-base --is-ancestor HEAD origin/main ||
   { echo "REFUSING: $(git rev-parse --short HEAD) is not on origin/main. Push it first."; exit 1; }

@@ -42,5 +42,8 @@ module.exports = {
   bail: 1,
   workerIdleMemoryLimit: '512MB', // Memory used per worker. Required to prevent memory leaks
   maxWorkers: '50%', // Maximum tests ran in parallel. Required to prevent CPU usage at 100%
-  resetMocks: false
+  resetMocks: false,
+  // Kept inside the project, where git ignores it, so test runs no longer
+  // fill /tmp/jest_rs (5 Dec 2026).
+  cacheDirectory: '<rootDir>/node_modules/.cache/jest'
 };
