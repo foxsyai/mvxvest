@@ -1,0 +1,43 @@
+# The dependency audit of CI and dapp/deploy.sh, every day (sixth audit, A6-OPS-04). An advisory is published on
+# somebody else's day: nothing changes here, nobody pushes and CI does not run. The gate then sits red unseen
+# until deploy.sh refuses a deploy, maybe an incident's site fix or a rollback. This job runs the same command
+# for both lockfiles each morning: a red gate shows in Actions the day it turns red. GitHub mails whoever last
+# changed the schedule below.
+#
+# It reads only the lockfiles: `pnpm audit` asks the registry about each locked name and version, so nothing is
+# installed and no package code runs. No secret, a read-only token, every action by commit. GitHub turns a
+# schedule off after 60 days without activity in a public repository; Actions then says so.
+name: dependency audit
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: audit ${{ matrix.folder }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [dapp, scripts]
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: No high advisory in what ships
+        run: pnpm audit --prod --audit-level=high

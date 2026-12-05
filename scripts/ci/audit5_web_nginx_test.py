@@ -5,7 +5,8 @@ droplet) and checks, for both server blocks that serve the app:
 
   - the CSP lets no script run but the site's own: script-src 'self' only,
     no 'unsafe-inline', 'unsafe-eval', data:, blob:, http: or a wildcard
-    anywhere but the one 'unsafe-inline' in style-src;
+    anywhere but the one 'unsafe-inline' in style-src; worker-src 'none'
+    (sixth audit, A6-WEB-02);
   - connect-src names only the MultiversX API, gateway, tools and socket
     hosts of its own network and the WalletConnect relays, so an injected
     script could not carry data anywhere else;
@@ -131,9 +132,11 @@ class Policy(unittest.TestCase):
                             self.assertNotIn("unsafe-inline", s, f"{directive} allows inline")
                         if directive != "img-src":
                             self.assertNotEqual(s, "data:", f"{directive} allows data:")
-                # No script-src-elem/attr, worker-src or child-src that would widen script-src.
-                for widened in ("script-src-elem", "script-src-attr", "worker-src", "child-src"):
+                # No script-src-elem/attr or child-src that would widen script-src. worker-src only as 'none',
+                # which narrows it: no page may register a worker (sixth audit, A6-WEB-02).
+                for widened in ("script-src-elem", "script-src-attr", "child-src"):
                     self.assertNotIn(widened, csp)
+                self.assertEqual(csp.get("worker-src"), ["'none'"])
 
     def test_connect_src_is_own_network_only(self):
         for host, net in HOSTS.items():
