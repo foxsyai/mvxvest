@@ -160,7 +160,11 @@ const Fact = ({
 /**
  * How every contract's address starts in hexadecimal: 8 zero bytes and the VM
  * type. A Ledger Flex shows at least 16 characters past it on a claim of one
- * key; a Nano S Plus or X ends inside it (ledger_check_guide_device_view.test.tsx).
+ * key. A Nano S Plus or X shows 45 characters of the data by the MultiversX
+ * app's source (64 in base64, "..." over the last four; not seen on a device):
+ * one key ends before the contract, several keys and a token's vesting 4
+ * characters past this (ledger_check_guide_device_view.test.tsx, sixth audit
+ * A6-SGN-01).
  */
 const CONTRACT_HEX_COMMON = '00000000000000000500';
 
@@ -234,16 +238,18 @@ const Verify = () =>
         @01@ and then the contract. The key&apos;s number never starts with 00.
         For several keys and for a vesting of a token that pays the EGLD fee the
         contract comes right after MultiESDTNFTTransfer@. What the screen shows
-        of the contract must match the start of the form above. On a Nano S Plus
-        or a Nano X one key&apos;s data ends inside the zeros every contract
-        starts with; there the site&apos;s address is the check that counts. On
-        any other Ledger a claim shows at least{' '}
+        of the contract must match the start of the form above. By the
+        MultiversX app&apos;s code, a Nano S Plus or a Nano X shows too little
+        of the contract, for one key, several keys and a token&apos;s vesting
+        alike: there the site&apos;s address is the check that counts. On any
+        other Ledger a claim shows at least{' '}
         <span className='font-mono break-all text-ink'>
           {Address.newFromBech32(contractAddress)
             .toHex()
             .slice(0, CONTRACT_HEX_COMMON.length + 16)}
         </span>{' '}
-        there; if it does not, do not sign.
+        there; if it does not, do not sign. A cancel must show these characters
+        too; if it shows fewer, do not sign.
       </p>
     </Card>
   ) : null;
@@ -435,11 +441,15 @@ export const Guide = () => (
         The claim key is an ordinary NFT: send it from your wallet to another
         address and the right to claim goes with it. Whoever holds it now
         claims; nothing else changes. <KeyNameOnSale /> before buying one, look
-        its vesting up here right before paying, by its number or by the
-        key&apos;s identifier ({keyId(keyCollections.claim, 7)}
+        its vesting up here right before paying, by the key&apos;s full
+        identifier ({keyId(keyCollections.claim, 7)}
         ), for what was claimed, what is still claimable and who holds the
-        cancel key. Whoever holds a cancel key can stop the vesting at any
-        moment and keep what has not vested by then.
+        cancel key. The vesting&apos;s number or the key&apos;s name alone
+        proves nothing: a look-alike key from another collection carries the
+        same name and number. Never leave an offer on a claim key or on the
+        collection: an offer is paid when the holder accepts it, which can be
+        right after they claimed. Whoever holds a cancel key can stop the
+        vesting at any moment and keep what has not vested by then.
       </p>
     </Step>
 
@@ -489,7 +499,9 @@ export const Guide = () => (
         multisig and replaces the code: every promise on this page holds for the
         code as it is; beyond it, you trust the multisig and its signers (named
         below). Each version is a reproducible build whose code hash anyone can
-        check (below).
+        check (below). An upgrade keeps the same address and the same keys, so
+        there is never anything to move: a message that asks you to send a key
+        to a new contract is a scam.
       </li>
       <li>
         <b className='text-ink'>Smart contracts as beneficiaries.</b> A smart
@@ -522,7 +534,9 @@ export const Guide = () => (
       </li>
       <li>
         <b className='text-ink'>Your keys never reach this site.</b> Every
-        transaction is signed in your own wallet. The source is{' '}
+        transaction is signed in your own wallet. Nobody from mvxvest will ever
+        message you to ask for a key, your secret words or a signature. The
+        source is{' '}
         <a
           href={GITHUB_REPO_URL}
           target='_blank'

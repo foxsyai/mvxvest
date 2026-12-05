@@ -62,6 +62,14 @@ const Bounced = () => (
 );
 
 /**
+ * An offer is paid when the key's holder accepts it, which they can do right
+ * after a claim: reading this page right before paying does not cover it
+ * (sixth audit, A6-KEY-06).
+ */
+const NO_OFFERS =
+  'Never leave an offer on a claim key or on the collection: an offer is paid when the holder accepts it, which can be right after they claimed.';
+
+/**
  * The vesting page's address segment, checked before anything is read or
  * shown: text that is not a vesting number is never echoed (fourth audit,
  * WEB-1).
@@ -294,7 +302,7 @@ const VestingView = () => {
           <Notice tone='warn'>
             The owner has turned the stamp off: a claim key&apos;s name no
             longer shows what has been claimed since. Before buying this one,
-            read this page right before paying.
+            read this page right before paying. {NO_OFFERS}
           </Notice>
         )}
       {v.cancelable && v.cancelledAt === 0 && (
@@ -331,7 +339,8 @@ const VestingView = () => {
               the key itself never shows what was claimed or whether the vesting
               was cancelled.
             </>
-          )}
+          )}{' '}
+          {NO_OFFERS}
         </Notice>
       )}
 

@@ -4,10 +4,14 @@
 // "[Size: 128] ESDTNFTTransfer@564553544b45592d386632313763@02df@01@00000000
 // 000000000500eda3c303c22c4cf1a240..." The contract's last 24 hexadecimal
 // characters and the function's name never show. A Nano S Plus or a Nano X
-// shows less: the MultiversX app keeps the data's first 64 characters there
-// (MAX_DISPLAY_DATA_SIZE for BAGL devices in multiversx/mx-ledger-nano,
-// src/constants.h), which on a claim ends inside the zeros every contract
-// starts with. Nothing here measures a Stax or a Nano Gen5.
+// shows less. The MultiversX app's limit (MAX_DISPLAY_DATA_SIZE in its
+// src/constants.h: 64 for BAGL devices, 128 otherwise) counts the data in
+// base64; "..." goes over the last four of those characters (src/parse_tx.c).
+// That is 45 characters of the data on the two Nanos and 93 on the others,
+// which is what the Flex showed (sixth audit, A6-SGN-01). So on a Nano a claim of one key
+// ends before the key's number, several keys 4 characters after 0500. That
+// is read from the app's source, not seen on a Nano. Nothing here measures a
+// Stax or a Nano Gen5.
 //
 // Since the xPortal check both guides say that a wallet or device that shows
 // the data shows the contract there. Both give its 64 hexadecimal characters.
@@ -31,6 +35,9 @@
 //   16 characters after 0500 (64 bits). Only the Nano S Plus and the Nano X
 //   fall back on the site's address; on any other Ledger a claim that does
 //   not show the 16 is not signed.
+// - Sixth audit (A6-SGN-01, A6-SGN-04): the two Nanos fall back on the site's
+//   address for several keys and a token's vesting too. A cancel that does
+//   not show the 16 is not signed either.
 //
 // The premise passes on 01091df. The guides' tests fail there and pass once
 // both guides say all that.
@@ -57,7 +64,7 @@ jest.mock('chain/vesting', () => ({
 
 /** Characters of the data a Ledger shows, "[Size: n]" aside. */
 const FLEX = 93; // photographed on 2 Nov 2026
-const NANO = 64; // the app's source, Nano S Plus and Nano X
+const NANO = 45; // the app's source, Nano S Plus and Nano X (64 in base64)
 
 /** Every contract's hexadecimal form starts with this. */
 const COMMON = '00000000000000000500';
