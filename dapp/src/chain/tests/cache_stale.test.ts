@@ -1,10 +1,10 @@
 // A page that stays open reads again (sixth audit, A6-RED-05): what it names
-// is asked from the network anew, not answered from the two minute cache, and
-// nothing else it did not name is dropped.
+// is asked from the network anew, not answered from the two minute cache.
+// Nothing it did not name is dropped.
 
 import { cached } from '../network';
 
-it('reads a named entry again after "mvxvest:stale", and only that one', async () => {
+it('reads a named entry again after "mvxvest:stale" but no other', async () => {
   let vesting = 0;
   let other = 0;
   const readVesting = () =>

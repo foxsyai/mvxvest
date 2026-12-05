@@ -1,6 +1,6 @@
 // What cancel key holders can pull back from the vestings of a token older
 // than the newest ones the Token page lists (sixth audit, A6-KEY-01): read up
-// to the list and no further, at most `limit` in all, and say how many of the
+// to the list and no further, at most `limit` in all. It says how many of the
 // oldest were left out.
 
 import { olderPullable } from '../mine';
@@ -33,7 +33,7 @@ beforeEach(() => {
   cancelableIds.clear();
 });
 
-it('reads every vesting older than the list, and stops where the list starts', async () => {
+it('reads every vesting older than the list and stops where the list starts', async () => {
   cancelableIds.add(1);
   cancelableIds.add(101);
   const older = await olderPullable('LOCK-123abc', 2_101, 2_000);

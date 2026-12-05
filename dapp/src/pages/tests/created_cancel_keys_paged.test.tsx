@@ -112,7 +112,7 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-it('says how many it holds, and lists the rest on request', async () => {
+it('says how many it holds and lists the rest on request', async () => {
   hold(100);
   const { container } = render(
     <MemoryRouter initialEntries={['/created']}>

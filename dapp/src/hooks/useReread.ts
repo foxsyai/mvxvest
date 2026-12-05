@@ -8,7 +8,7 @@ const AT_MOST_EVERY_MS = 5_000;
 
 /**
  * Reads again while the page stays open: every minute while the tab is in
- * front, and when the reader comes back to it. A buyer told to read the page
+ * front and when the reader comes back to it. A buyer told to read the page
  * right before paying then never acts on the figures of the moment it was
  * opened (sixth audit, A6-RED-05). `stale` names parts of the cached reads to
  * drop first (chain/network forgets them), so the read asks the network and

@@ -14,8 +14,8 @@ import { keyId } from 'vesting/identifiers';
 
 /**
  * Who can send it back, whose it is and how to reach them. The link opens a
- * new issue, not the list where anyone writes, and the notice says what the
- * team never asks for, so a fake helper there is told apart (sixth audit,
+ * new issue, not the list where anyone writes. The notice says what the team
+ * never asks for, so a fake helper there is told apart (sixth audit,
  * A6-RED-02).
  */
 export const OwnersOnly = () => (

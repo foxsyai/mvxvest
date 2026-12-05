@@ -182,7 +182,7 @@ const VestingView = () => {
     [address, data.data, v]
   );
   // The figures go on following the chain while the page stays open: a buyer
-  // reads it right before paying, and a seller may have claimed meanwhile
+  // reads it right before paying, while a seller may have claimed meanwhile
   // (sixth audit, A6-RED-05). The vesting and who holds its keys are asked
   // anew; the history comes through the cache. Not while a signing panel is
   // open: what it is about to sign must not change under it.

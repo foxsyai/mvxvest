@@ -39,7 +39,7 @@ jest.mock('../network', () => ({
   }
 }));
 
-it('finds the newest key past the window, and the old ones the list left out', async () => {
+it('finds the newest key past the window and the old ones the list left out', async () => {
   const nonces = await keysHeld('erd1...', 'VESTKEY-f56bea', NEWEST);
   expect(nonces).toContain(NEWEST);
   expect(nonces).toContain(10_000);

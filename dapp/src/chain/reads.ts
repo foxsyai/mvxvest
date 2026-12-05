@@ -117,14 +117,15 @@ export const keysCount = (address: string, collection: string) =>
 
 /**
  * Nonces of the keys of `collection` that `address` holds. The API lists them
- * by the text of their identifier, not by age (…-0100, key 256, comes before
- * …-02, key 2), and refuses to page past 10,000, which anyone can reach by
+ * by the text of their identifier, not by age: …-0100 (key 256) comes before
+ * …-02 (key 2). It refuses to page past 10,000, which anyone can reach by
  * sending a wallet dust vestings (red team RT1). Past the window any key may
  * be the one left out, an old one as much as a new one (sixth audit,
- * A6-KEY-03), so every key number up to `newestNonce` (a number, or how to
- * read it) that the list did not return is asked about by name, the newest
- * first and at most BY_NAME_MAX of them. Whatever is still left out shows as
- * fewer keys listed than held (KeyWindowNote).
+ * A6-KEY-03), so every key number up to `newestNonce` that the list did not
+ * return is asked about by name, the newest first and at most BY_NAME_MAX of
+ * them. `newestNonce` is a number or a way to read it, read only past the
+ * window. Whatever is still left out shows as fewer keys listed than held
+ * (KeyWindowNote).
  */
 export const keysHeld = async (
   address: string,

@@ -22,7 +22,7 @@ const VICTIM = 'erd1u05m7s9u4dthgzzgxd0795kaxpadhj93yv24nydjczw832a66qlsgw5esx';
 const HELD = 10_050;
 
 // The API lists keys by the text of their identifier, not oldest first (sixth
-// audit, A6-KEY-03), and answers a lookup by name with the keys held.
+// audit, A6-KEY-03). A lookup by name answers with the keys held.
 const idOf = (nonce: number) => {
   const hex = nonce.toString(16);
   return `VESTKEY-f56bea-${hex.length % 2 ? `0${hex}` : hex}`;
