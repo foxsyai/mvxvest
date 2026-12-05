@@ -72,19 +72,29 @@ const KeyName = ({
 
 /**
  * A key sent to a smart contract that could not take it comes back to the
- * vesting contract, which holds it until the owner returns it (main audit D4).
+ * vesting contract, which holds it until the owners send it on (main audit
+ * D4). Only they can: the creator cannot (sixth audit, A6-RED-02). `ask`: say
+ * how to reach them, when no notice above says it already.
  */
-const Bounced = () => (
-  <span className='text-warn'>
-    could not be delivered: the vesting contract holds it until the owner
-    returns it
-    <Info label='About a returned key'>
-      The wallet or smart contract it was sent to could not receive it, so it
-      came back. Nothing is lost: the tokens stay in the contract. Only the
-      owner multisig can send the key on, by a vote (recoverBouncedKey). Ask the
-      creator or the owner to have it returned.
-    </Info>
-  </span>
+const Bounced = ({ ask = false }: { ask?: boolean }) => (
+  <>
+    <span className='text-warn'>
+      could not be delivered: the vesting contract holds it until the owners
+      send it on
+      <Info label='About a returned key'>
+        The wallet or smart contract it was sent to could not receive it, so it
+        came back. Nothing is lost: the tokens stay in the contract. Only the
+        owners&apos; multisig can send the key on, by a vote
+        (recoverBouncedKey); the creator cannot. It belongs to the address it
+        was going to, as the events of that transaction show.
+      </Info>
+    </span>
+    {ask && (
+      <span className='mt-1 block text-sm'>
+        <OwnersOnly />
+      </span>
+    )}
+  </>
 );
 
 /**
@@ -728,7 +738,7 @@ const VestingView = () => {
             ) : cancelHolder === undefined ? (
               <span className='text-muted'>could not be read right now</span>
             ) : cancelHolder === contractAddress ? (
-              <Bounced />
+              <Bounced ask />
             ) : cancelHolder ? (
               <AddressText address={cancelHolder} />
             ) : v.cancelledAt !== 0 ? (
