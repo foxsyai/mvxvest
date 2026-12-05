@@ -106,20 +106,15 @@ wins: a release that only a key it does not name signed fails.
 
 ## The key
 
-- **One key for FOXSY.** It also signs foxleague-agent's releases. It is `~/.config/foxleague-agent/release-key.pem`
-  on Sebastian's laptop.
+- **One key for FOXSY.** It also signs foxleague-agent's releases. It stays with the maintainers: never on
+  GitHub, never in CI, never on the server.
 - **Two forms.** `release.mjs` reads an encrypted PKCS#8 PEM, as foxleague-agent's `keygen` writes it, and
   mvxsafe's scrypt-sealed form. It refuses a key in the clear before it builds anything. It asks the
   passphrase on the terminal only, after the build, three tries at most; never from an argument, a
   variable or a file. It never makes or writes a key file.
-- **Weaker than the audit asks.** The PEM's passphrase is stretched by PBKDF2 with 2,048 rounds (Node's
-  default for PKCS#8). The audit asks for scrypt at least. Resealing the key in mvxsafe's scrypt form is
-  Sebastian's decision: foxleague-agent's release tool reads only the PEM, so it would need the change
-  too.
-- **On the laptop that deploys.** To keep the key off that machine: `build --unsigned` there, copy the
-  folder to the machine that holds the key and run `release.mjs sign <folder> --ci <hash>` there. `sign`
-  checks the folder against `release.json` and CI's hash before it asks for the passphrase. Copy
-  `release.json.sig` back.
+- **Off the machine that deploys, if you like.** `build --unsigned` there, copy the folder to the machine
+  that holds the key and run `release.mjs sign <folder> --ci <hash>` there. `sign` checks the folder
+  against `release.json` and CI's hash before it asks for the passphrase. Copy `release.json.sig` back.
 - **A second owner co-signs** with `release.mjs sign <folder> --key <their key>` once their public key is
   in `release-key.pub` at the release's commit. The signature file is a list, one line a key.
 
@@ -129,13 +124,11 @@ wins: a release that only a key it does not name signed fails.
 
 - **The server's nginx file** must be the repository's at the release's commit: the release takes the
   headers from that file and the live check compares them. Back up the server's file, copy it, run
-  `nginx -t` and reload ([DEPLOY.md](DEPLOY.md#the-site)). The server today runs the file of 93345e7,
-  which differs (`worker-src 'none'`, `/theme.js` asked for every time).
-- **GitHub (Sebastian, in the repository's settings):**
+  `nginx -t` and reload ([DEPLOY.md](DEPLOY.md#the-site)).
+- **GitHub (an admin of the repository, in its settings):**
   - Settings, Rules, Rulesets, New ruleset, New tag ruleset: name `release tags`, enforcement Active,
     nobody in the bypass list, targets `v*` and `contract-v*` by pattern, rules "Restrict updates" and
-    "Restrict deletions". Creating a tag stays allowed. Today no tag ruleset exists and both contract tags
-    can be moved.
+    "Restrict deletions". Creating a tag stays allowed.
   - Settings, General, Releases: turn on release immutability, so a published release's tag and files
     never change.
 
