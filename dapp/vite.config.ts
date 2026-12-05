@@ -1,10 +1,12 @@
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import react from '@vitejs/plugin-react';
 import { defineConfig, Plugin } from 'vite';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import svgrPlugin from 'vite-plugin-svgr';
+import { contentPolicy } from './src/contentPolicy';
 
 // Which commit and which network a bundle is, written into it so that deploy.sh
 // can refuse a build that is not what it is about to publish, and anyone can
@@ -58,6 +60,12 @@ export default defineConfig({
   },
   plugins: [
     buildMarker(),
+    // The policy nginx sends for this network's host, in the page itself, so
+    // the build keeps it wherever it is served (sixth audit, A6-FRK-07).
+    contentPolicy(
+      network,
+      fileURLToPath(new URL('../scripts/server/nginx-mvxvest.io.conf', import.meta.url))
+    ),
     react(),
     basicSsl(),
     svgrPlugin({
