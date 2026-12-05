@@ -283,7 +283,8 @@ const TokenView = ({ identifier }: { identifier: string }) => {
             <tbody>
               {list.slice(0, shown).map((v) => (
                 <tr key={v.id} className='border-b border-line/60'>
-                  <td className='py-1.5 pr-3'>
+                  {/* A label in its box keeps a readable width on a phone. */}
+                  <td className='min-w-40 py-1.5 pr-3'>
                     <Link to={`/v/${v.id}`} className='hover:text-accent'>
                       #{v.id}{' '}
                       {v.label && (
