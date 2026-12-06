@@ -1,6 +1,10 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { cancelKeysOfOthers, createdVestings } from 'chain/mine';
+import {
+  cancelKeysOfOthers,
+  createdVestings,
+  newestCancelNonce
+} from 'chain/mine';
 import { keysHeld, tokenInfo } from 'chain/reads';
 import { vesting as client } from 'chain/vesting';
 import { RefusedPayouts } from 'components/tx/Refused';
@@ -51,9 +55,13 @@ export const Created = () => {
   const data = useAsync(async () => {
     if (!address) return null;
     const collections = await client.collections();
-    // Past the API's window, cancel keys are asked about by name up to the
-    // newest vesting, as claim keys are (sixth audit, A6-KEY-03).
-    const newest = () => client.vestingCount();
+    // Past the API's window, cancel keys are asked about by name from the
+    // newest cancel key down (sixth audit, A6-KEY-03). Cancel keys are minted
+    // only for cancelable vestings, so that is not the vesting count (review
+    // of PR #20). Read once, and only past the window.
+    let newestCancel: Promise<number> | undefined;
+    const newest = () =>
+      (newestCancel ??= client.vestingCount().then(newestCancelNonce));
     const [{ list, count }, cancelKeys] = await Promise.all([
       createdVestings(address),
       keysHeld(address, collections.cancel, newest)
