@@ -38,7 +38,6 @@ case "${2:-}" in
   "") ;;
   --release)
     [ -n "${3:-}" ] && [ -d "${3:-}" ] || { echo "Name the release folder: ./deploy.sh $NETWORK --release <folder>"; exit 1; }
-    [ "$NETWORK" != testnet ] || { echo "REFUSING: a release covers devnet and mainnet only."; exit 1; }
     RELEASE="$(cd "$3" && pwd)" ;;
   *) echo "Unknown option ${2}: ./deploy.sh <network> [--release <folder>]"; exit 1 ;;
 esac

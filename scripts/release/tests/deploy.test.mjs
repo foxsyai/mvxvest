@@ -177,7 +177,10 @@ describe('deploy.sh --release', () => {
   });
 
   withRelease('refuses a release for testnet and an unknown option', {}, (setup) => {
-    assert.match(deploy(setup, 'testnet').out, /REFUSING: a release covers devnet and mainnet only/);
+    // deploy.sh takes only the networks a host serves: testnet is refused before any option is read.
+    const testnet = deploy(setup, 'testnet');
+    assert.match(testnet.out, /Name the network: \.\/deploy\.sh devnet \| mainnet/);
+    assert.doesNotMatch(readFileSync(join(setup.tmp, 'calls.log'), { encoding: 'utf8', flag: 'a+' }), /rsync/);
     assert.match(deploy(setup, 'devnet', { args: ['--relase', setup.release] }).out, /Unknown option --relase/);
     assert.match(deploy(setup, 'devnet', { args: ['--release', join(setup.tmp, 'nowhere')] }).out, /Name the release folder/);
   });
