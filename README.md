@@ -17,12 +17,13 @@ Status:
   claim in separate transfers, so a token that cannot reach a wallet comes back
   alone. A claim key's name shows what has been claimed and whether it can be
   cancelled (since version 3).
-- **Audited five times** by Claude Fable 5.1, in adversarial reviews:
+- **Audited six times** by Claude Fable 5.1, in adversarial reviews:
   [first audit](docs/reviews/2026-10-13-fable-audit.md),
   [second audit](docs/reviews/2026-10-14-fable-audit-v2.md),
   [third audit](docs/reviews/2026-10-14-fable-audit-3.md) (what changed after the second),
   [fourth audit](docs/reviews/2026-10-21-fable-audit-4.md) (the whole system again),
-  [fifth audit](docs/reviews/2026-11-01-fable-audit-5.md) (everything, before the announcement).
+  [fifth audit](docs/reviews/2026-11-01-fable-audit-5.md) (everything, before the announcement),
+  [sixth audit](docs/reviews/2026-12-05-fable-audit-6.md) (theft, copies and forks, before the announcement).
 - **Not yet announced.** The source has been public since 14 Oct 2026.
 - **Security:** report vulnerabilities privately, as [SECURITY.md](SECURITY.md)
   describes.
@@ -30,7 +31,8 @@ Status:
 The brief is in
 [docs/BRIEF.md](docs/BRIEF.md); the mainnet record in
 [docs/MAINNET.md](docs/MAINNET.md); deploying in [docs/DEPLOY.md](docs/DEPLOY.md);
-costs in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
+costs in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md); signed releases of the site in
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ## Repository
 
@@ -94,6 +96,21 @@ rm -rf /tmp/multiversx_sc_meta_builder
 ```
 
 The image is named by its digest (it is version v12.0.0): a tag can be moved and a moved tag would give every signer the same other bytes. The folder `/tmp/multiversx_sc_meta_builder` is shared by every build with this tool on the machine, so another project's build can change what this one compiles: it is removed before and after ([docs/DEPLOY.md](docs/DEPLOY.md#1-build)).
+
+## Checking the site
+
+Each release of the two sites is signed: `release.json` lists every file of both sites, the headers each
+host sends and the contract, signed with FOXSY's release key:
+
+```
+SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 1707 d05e
+```
+
+With Node 22 and this repository, nothing installed, `node scripts/release/verify.mjs` checks that both
+sites serve the newest release and that the chain agrees with it. It exits 0 when they do, 1 when
+something differs and 2 when something could not be checked; until the first release is published it
+exits 2. [docs/RELEASING.md](docs/RELEASING.md) says what it checks, what it cannot see and how a release
+is made.
 
 ## Keys and secrets
 

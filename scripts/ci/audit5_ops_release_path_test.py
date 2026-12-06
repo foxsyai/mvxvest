@@ -75,7 +75,10 @@ class DeployScript(unittest.TestCase):
     def test_deploy_checks_the_live_version_after_the_upload(self):
         after = DEPLOY_SH[DEPLOY_SH.index("rsync -a --delete"):]
         self.assertIn("version.txt", after)
-        self.assertIn('[ "$live" = "$(cat build/version.txt)" ]', after)
+        # Against the folder that was uploaded: build/ or a signed release's copy (docs/RELEASING.md).
+        self.assertIn('rsync -a --delete --delay-updates --delete-delay "$BUILD/"', after)
+        self.assertIn('[ "$live" = "$(cat "$BUILD/version.txt")" ]', after)
+        self.assertIn("BUILD=build\n", DEPLOY_SH)
 
 
 class ActionPins(unittest.TestCase):

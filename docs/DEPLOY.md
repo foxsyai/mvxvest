@@ -343,7 +343,9 @@ Storage layout must stay compatible: never reuse the old storage name
 
 `dapp/deploy.sh mainnet` or `devnet` ships the tip of origin/main and nothing else. It refuses an older commit (`OLD_COMMIT=1` ships one on purpose, for a rollback), changed files, files git ignores and files hidden from git status. It refuses a high advisory in `pnpm audit`, a development build and a site whose `contractCodeHashes` do not list the hash the network runs. It uploads all files at once.
 
-After a change to `scripts/server/nginx-mvxvest.io.conf`, back up the server's file, copy it, run `nginx -t` and reload.
+`dapp/deploy.sh mainnet --release <folder>` ships a signed release instead ([RELEASING.md](RELEASING.md)): the same gates, then the signature and every file checked against the release, no install and no build; after the upload the live site is checked against the release. A plain deploy says that it is not a signed release: from then on the check of the site fails until a release covers it ([RELEASING.md](RELEASING.md#incidents)).
+
+After a change to `scripts/server/nginx-mvxvest.io.conf`, back up the server's file, copy it, run `nginx -t` and reload. A release's headers come from this file at its commit, so the server must run that file before the release's live check passes.
 
 ## Incident runbook
 
@@ -363,7 +365,7 @@ Who does what when something goes wrong after the announcement. Sebastian decide
 8. **Verify on chain** as step 6 of [that runbook](#version-3-on-mainnet-the-runbook) says, record it in MAINNET.md and CHANGELOG.md, remove the old hash and deploy the site again.
 9. **Tell holders** once the fix is live (at once if they must act): what happened, whether any funds were touched, what was changed, whether they need to do anything and how to check the code hash themselves. Name the release hash and the transactions. Say that nobody will ever ask for a key or a signature. A published advisory on this repository is the record; the site and the project's channels point to it.
 
-If the site itself is at fault and not the contract, the fix is a site deploy. A rollback is `OLD_COMMIT=1 ./deploy.sh mainnet` from the good commit of main.
+If the site itself is at fault and not the contract, the fix is a site deploy. A rollback is `OLD_COMMIT=1 ./deploy.sh mainnet` from the good commit of main. Once the site is released signed, a fix and a rollback are each a new release; otherwise the team says in public why the check fails ([RELEASING.md](RELEASING.md#incidents)).
 
 A rollback can be refused: `OLD_COMMIT=1` skips only the check for the tip of main, so the old commit must still pass today's `pnpm audit` and its config must list the hash the network runs. Never weaken a gate to get past it. Instead revert the bad change in a new commit on main (it keeps today's overrides and hash list) and run `./deploy.sh mainnet` from the tip. Until that is live, tell holders not to sign from the site.
 

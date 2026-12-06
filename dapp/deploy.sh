@@ -3,6 +3,12 @@
 #
 #   ./deploy.sh devnet     # devnet build   -> https://devnet.mvxvest.io
 #   ./deploy.sh mainnet    # mainnet build  -> https://mvxvest.io (ask Sebastian first)
+#   ./deploy.sh mainnet --release ~/mvxvest-releases/vX.Y.Z
+#       ships a signed release (docs/RELEASING.md): no install and no build here.
+#       It checks the signature and that the folder holds exactly the files the
+#       release lists, uploads those and the release itself, then checks the live
+#       site against it. Every gate on the working copy below still runs; the
+#       working copy must be the release's commit.
 #
 # The network is always named: a bare ./deploy.sh used to mean mainnet.
 # What it refuses is proven by scripts/ci/audit5_ops_deploy_gates.mjs and
@@ -26,6 +32,16 @@ case "$NETWORK" in
   *) echo "Name the network: ./deploy.sh devnet | mainnet"; exit 1 ;;
 esac
 
+# A signed release, built and signed by scripts/release/release.mjs.
+RELEASE=""
+case "${2:-}" in
+  "") ;;
+  --release)
+    [ -n "${3:-}" ] && [ -d "${3:-}" ] || { echo "Name the release folder: ./deploy.sh $NETWORK --release <folder>"; exit 1; }
+    RELEASE="$(cd "$3" && pwd)" ;;
+  *) echo "Unknown option ${2}: ./deploy.sh <network> [--release <folder>]"; exit 1 ;;
+esac
+
 cd "$HERE"
 
 # Mainnet has no contract yet: refuse rather than publish a site that points nowhere.
@@ -45,10 +61,14 @@ fi
 # audit, the tests and the build take minutes. A file written or a commit made
 # in that time used to ship under this commit's name (sixth audit, A6-OPS-05).
 COMMIT="$(git rev-parse HEAD)"
+# A release is checked by the commit's own verifier and key file: they are held
+# to the commit like dapp/ is.
+GATED=(. :/scripts/server/nginx-mvxvest.io.conf)
+[ -z "$RELEASE" ] || GATED+=(:/scripts/release :/release-key.pub)
 tree_gates() {
   [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
     { echo "REFUSING: the commit changed while this script ran ($(git rev-parse --short HEAD), not ${COMMIT:0:7})."; exit 1; }
-  [ -z "$(git status --porcelain --untracked-files=all -- . :/scripts/server/nginx-mvxvest.io.conf)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- . :/scripts/server/nginx-mvxvest.io.conf; exit 1; }
+  [ -z "$(git status --porcelain --untracked-files=all -- "${GATED[@]}")" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- "${GATED[@]}"; exit 1; }
   # git status does not list what .gitignore hides. Vite copies all of public/ as
   # it is, so a *.pem there shipped under a clean commit's name (OPZ-01), and it
   # reads .env.production.local, whose NODE_ENV turns the build into a development
@@ -86,10 +106,11 @@ bash "$HERE/../scripts/ci/lockfile_sources.sh" pnpm-lock.yaml || exit 1
 # --force links every package again from the store: a frozen install leaves a
 # file changed in node_modules as it is, since the tree looks up to date (sixth
 # audit, A6-RED-07). It also installs the optional packages of other systems;
-# the build is the same, byte for byte.
-pnpm install --frozen-lockfile --force
+# the build is the same, byte for byte. A release was installed and built in
+# a fresh clone with no network; nothing is installed or built here for it.
+[ -n "$RELEASE" ] || pnpm install --frozen-lockfile --force
 # No high advisory with a fix in what ships; pnpm-workspace.yaml lists the
-# overrides (OPZ-01).
+# overrides (OPZ-01). It reads the lockfile only, so it runs for a release too.
 pnpm audit --prod --audit-level=high ||
   { echo "REFUSING: pnpm audit found a high advisory in what ships."; exit 1; }
 # node_modules holds hard links into pnpm's store, which every project on this
@@ -103,7 +124,7 @@ pnpm audit --prod --audit-level=high ||
 store_dir=()
 linked_from="$(sed -n 's/^storeDir: //p' node_modules/.modules.yaml 2>/dev/null || true)"
 [ -z "$linked_from" ] || store_dir=(--store-dir "$linked_from")
-pnpm store status "${store_dir[@]}" ||
+[ -n "$RELEASE" ] || pnpm store status "${store_dir[@]}" ||
   { echo "REFUSING: pnpm store status did not pass (above): either installed packages differ from what was unpacked or it could not check them. If they differ, something changed files on this machine: find out what first. Then remove node_modules and the store (pnpm store path names it) and install again."; exit 1; }
 
 # The site must know the code its network runs, or every visitor gets the red
@@ -134,11 +155,35 @@ if live not in known:
 print(f'The network runs {live}, listed in {sys.argv[1]}.')
 PY
 
-pnpm -s "copy-$NETWORK-config"
-pnpm -s exec jest --bail=0 --silent
+if [ -n "$RELEASE" ]; then
+  # A signed release: the files are copied once into a folder of this run and
+  # checked there; exactly that folder is uploaded. The check is the
+  # commit's own verifier, with no network: the signature by a key of
+  # release-key.pub, the release's commit, every file by sha256 and size,
+  # nothing more and no link. release.json and its signatures go beside the
+  # files: the verifier reads them from the site.
+  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/mvxvest-deploy-XXXXXX")"
+  trap 'rm -rf "$STAGE"' EXIT
+  trap 'exit 130' INT TERM HUP
+  mkdir -p "$STAGE/site"
+  [ -d "$RELEASE/site/$NETWORK" ] || { echo "REFUSING: $RELEASE holds no site/$NETWORK."; exit 1; }
+  cp -R "$RELEASE/site/$NETWORK" "$STAGE/site/$NETWORK"
+  cp "$RELEASE/release.json" "$RELEASE/release.json.sig" "$STAGE/" ||
+    { echo "REFUSING: $RELEASE holds no release.json and release.json.sig."; exit 1; }
+  cp "$STAGE/release.json" "$STAGE/release.json.sig" "$STAGE/site/$NETWORK/"
+  node "$HERE/../scripts/release/verify.mjs" --dir "$STAGE" --files "$NETWORK" --commit "$COMMIT" ||
+    { echo "REFUSING: the release in $RELEASE is not exactly the signed release of $COMMIT for $NETWORK (above)."; exit 1; }
+  BUILD="$STAGE/site/$NETWORK"
+else
+  pnpm -s "copy-$NETWORK-config"
+  pnpm -s exec jest --bail=0 --silent
 
-echo "Building for $NETWORK..."
-pnpm "build-$NETWORK"
+  echo "Building for $NETWORK..."
+  pnpm "build-$NETWORK"
+  BUILD=build
+  [ "$NETWORK" != mainnet ] ||
+    echo "NOTE: not a signed release. scripts/release/verify.mjs fails for mvxvest.io until a release covers it or until the team says publicly why (docs/RELEASING.md, incidents)."
+fi
 
 # The working copy is still what the gates saw at the start (A6-OPS-05).
 tree_gates
@@ -147,20 +192,20 @@ tree_gates
 # to publish: the marker the build writes from its config, and the network that
 # was actually compiled into the code. A "mainnet" build used to be able to
 # carry devnet when its steps raced (ops audit OPS-01 and OPS-03, 7 Oct 2026).
-read -r built_commit built_network < build/version.txt || true
+read -r built_commit built_network < "$BUILD/version.txt" || true
 [ "${built_network:-}" = "$NETWORK" ] ||
-  { echo "REFUSING: build/ says it is a '${built_network:-}' build, not $NETWORK."; exit 1; }
+  { echo "REFUSING: $BUILD/ says it is a '${built_network:-}' build, not $NETWORK."; exit 1; }
 [ "${built_commit:-}" = "$COMMIT" ] ||
-  { echo "REFUSING: build/ is commit '${built_commit:-}', not $COMMIT."; exit 1; }
-compiled="$(grep -ohE 'environment=[A-Za-z0-9_$]+\.(mainnet|devnet|testnet)' build/assets/index-*.js | head -1)"
+  { echo "REFUSING: $BUILD/ is commit '${built_commit:-}', not $COMMIT."; exit 1; }
+compiled="$(grep -ohE 'environment=[A-Za-z0-9_$]+\.(mainnet|devnet|testnet)' "$BUILD"/assets/index-*.js | head -1)"
 case "$compiled" in
   *".$NETWORK") echo "build/ is ${COMMIT:0:7}, compiled for $NETWORK." ;;
-  *) echo "REFUSING: the code in build/ was compiled for '${compiled:-nothing recognisable}', not $NETWORK."; exit 1 ;;
+  *) echo "REFUSING: the code in $BUILD/ was compiled for '${compiled:-nothing recognisable}', not $NETWORK."; exit 1 ;;
 esac
 # A production React carries its error decoder; NODE_ENV=development in the shell
 # leaves no file for the gates above to see (OPZ-07).
-grep -q 'Minified React error' build/assets/index-*.js ||
-  { echo "REFUSING: build/ is a development build (NODE_ENV=${NODE_ENV:-unset} in the shell?)."; exit 1; }
+grep -q 'Minified React error' "$BUILD"/assets/index-*.js ||
+  { echo "REFUSING: $BUILD/ is a development build (NODE_ENV=${NODE_ENV:-unset} in the shell?)."; exit 1; }
 
 # devnet goes to its own host, which exists so the whole cycle can be tried with
 # play money.
@@ -175,7 +220,7 @@ echo "Shipping to $REMOTE:$DIR ..."
 # the end, the old ones deleted after: deleting first removed the old bundle
 # while the old index.html still named it, a blank page for whoever loaded the
 # site during the upload (OPZ-01).
-rsync -a --delete --delay-updates --delete-delay build/ "$REMOTE:$DIR/"
+rsync -a --delete --delay-updates --delete-delay "$BUILD/" "$REMOTE:$DIR/"
 
 # If the site is ever behind a password again (it was during the private
 # beta, 12 to 13 Oct 2026), pass it as MVXVEST_BETA_AUTH=user:password.
@@ -187,7 +232,14 @@ echo "$URL -> HTTP $code"
 
 # A 200 says nothing about WHICH build answered; the version file does.
 live="$(curl -s "${AUTH[@]}" "${URL}version.txt")"
-[ "$live" = "$(cat build/version.txt)" ] ||
+[ "$live" = "$(cat "$BUILD/version.txt")" ] ||
   { echo "The live site does not serve this build: version.txt says '$live'."; exit 1; }
 echo "Live: ${COMMIT:0:7} on $NETWORK."
+
+# A release is published on GitHub only after the live site matches it: every
+# file, the headers nginx sends and the contract on chain.
+if [ -n "$RELEASE" ]; then
+  node "$HERE/../scripts/release/verify.mjs" --dir "$STAGE" --network "$NETWORK" --no-freshness ||
+    { echo "The live site does not match the release (above): do not publish it until it does."; exit 1; }
+fi
 
