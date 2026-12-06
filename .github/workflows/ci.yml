@@ -148,6 +148,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # Every package from the registry by its name, version and integrity, checked before pnpm runs at all: a
+      # lock entry with its own download address or a git source is fetched from there by a frozen install
+      # (sixth audit, A6-RED-01). deploy.sh runs the same script.
+      - name: The lockfile takes every package from the registry
+        run: bash ../scripts/ci/lockfile_sources.sh pnpm-lock.yaml
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10.28.2
@@ -167,6 +172,13 @@ jobs:
         run: pnpm test
       - name: Build (devnet)
         run: pnpm build-devnet
+      # deploy.sh ships only the commit it names: it runs the real script of this commit in a throwaway clone, with a
+      # file written, a commit made and a tracked symbolic link while it runs (sixth audit, A6-OPS-05 and A6-OPS-06).
+      # rsync, ssh and curl are stand-ins that only record, origin is a local copy and this job holds no key, so it
+      # runs without the `unshare -rn` a laptop with a deploy key wants. It needs the node_modules installed above.
+      - name: deploy.sh ships only its own commit
+        working-directory: .
+        run: node scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs
 
   # The owner's tool, which proposes, signs and performs multisig actions (fifth audit, WEB-2). Its tests run it
   # against stand-ins for the network: no key and no network. They need only a contract address (a state file git
@@ -181,6 +193,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # Every package from the registry by its name, version and integrity, checked before pnpm runs at all: a
+      # lock entry with its own download address or a git source is fetched from there by a frozen install
+      # (sixth audit, A6-RED-01). deploy.sh runs the same script.
+      - name: The lockfile takes every package from the registry
+        run: bash ../scripts/ci/lockfile_sources.sh pnpm-lock.yaml
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10.28.2
@@ -200,12 +217,22 @@ jobs:
           cp ../dapp/src/vesting/mvxvest.abi.json ../contracts/vesting/output/mvxvest.abi.json
       - name: Tests
         run: pnpm test
-      - name: The release path and the server's policy
+      # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
+      # nginx file after a written web root; and the docs the funds auditor asked for.
+      - name: The release path, the workflows, the server's policy and the runbook
         working-directory: .
         run: |
           python3 scripts/ci/audit5_ops_release_path_test.py
           python3 scripts/ci/audit5_web_nginx_test.py
           python3 scripts/ci/audit5_ops_docs_test.py
+          python3 scripts/ci/audit6_ops_A6-OPS-02_runbook_test.py
+          python3 scripts/ci/audit6_ops_A6-OPS-03_fork_ci_status_test.py
+          python3 scripts/ci/audit6_ops_A6-OPS-04_scheduled_audit_test.py
+          python3 scripts/ci/audit6_ops_A6-OPS-08_review_steering_test.py
+          python3 scripts/ci/audit6_ops_A6-OPS-09_after_tamper_test.py
+          python3 scripts/ci/audit6_funds_fnd_01_recovery_proof_test.py
+          python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
+          python3 scripts/ci/audit6_funds_fnd_04_stale_proposal_test.py
 
   secrets:
     needs: gate
@@ -218,3 +245,7 @@ jobs:
       # Every action and image by commit or digest, not by a tag that can move (fourth audit, OPS-5).
       - name: gitleaks
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact --verbose --config /repo/.gitleaks.toml # v8.30.1
+      # The same image finds a MultiversX wallet file under any name; the pre-commit hook refuses it too (sixth
+      # audit, A6-OPS-07). The test makes its wallet files in folders of its own, never in the repository.
+      - name: The scan knows a wallet file
+        run: python3 scripts/ci/audit6_ops_A6-OPS-07_wallet_file_scan_test.py

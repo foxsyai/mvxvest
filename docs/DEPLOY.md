@@ -367,6 +367,24 @@ If the site itself is at fault and not the contract, the fix is a site deploy. A
 
 A rollback can be refused: `OLD_COMMIT=1` skips only the check for the tip of main, so the old commit must still pass today's `pnpm audit` and its config must list the hash the network runs. Never weaken a gate to get past it. Instead revert the bad change in a new commit on main (it keeps today's overrides and hash list) and run `./deploy.sh mainnet` from the tip. Until that is live, tell holders not to sign from the site.
 
+**If someone else wrote the web root** (a stolen deploy key, for example), a clean deploy puts the files right but not what browsers kept meanwhile: a changed script can run from their cache for up to 30 days, a service worker until it is removed.
+
+- **Rotate the deploy key** on the server and on the laptop. Then deploy both sites from the tip of main as above.
+- **Make browsers drop what they kept**, for 30 days (the longest `expires` in `scripts/server/nginx-mvxvest.io.conf`). Send `Clear-Site-Data: "cache"` on every answer of both hosts; send `"cache", "storage"` only on requests for a service worker's script, which carry `Sec-Fetch-Dest: serviceworker`. `"storage"` on every answer would also end each visitor's wallet session at every page load. Add this to the nginx file, back up the server's copy, copy it, run `nginx -t` and reload:
+
+  ```nginx
+  # above the server blocks
+  map $http_sec_fetch_dest $mvxvest_clear_site_data {
+      serviceworker '"cache", "storage"';
+      default       '"cache"';
+  }
+  # in each of the two app blocks, beside the other add_header lines
+  add_header Clear-Site-Data $mvxvest_clear_site_data always;
+  ```
+
+  Checked in Chromium on 5 Dec 2026 with `"cache", "storage"` on every answer: the kept `/theme.js` and bundle were dropped at the next load; a service worker went once the browser's own update check brought the header. The split form above, Firefox and Safari are not tested. Once the repository's nginx file is on the server, no page can register a worker (`worker-src 'none'`) and `/theme.js` is asked for every time. A bundle changed in place keeps its name and is still kept for 30 days, so this step stays.
+- **Tell holders** to end the site's session in xPortal and in any other wallet they connected: a script of the site could have copied it. Say from when to when the files were wrong.
+
 **A stuck key or a bounced payout.** In another shard than the contract, a payout is refused by a wallet frozen for the token and by a smart contract that cannot receive. Since version 4 only the refused token comes back and a wallet keeps its key: that takes one vote. A smart contract that cannot receive refuses its key as well, which takes a second vote. Under version 3, until 1 Nov 2026, the key came back with the payout, since one transfer carried both. The contract then holds what came back and nobody but the owner can send it on. Nobody is ever asked for recovery words, a seed or a key; the team never sends anything to sign.
 
 1. **The holder reaches the team** through a private report on the repository's Security tab (**Report a vulnerability**) or an issue at https://github.com/foxsyai/mvxvest/issues if nothing about it is sensitive. They give the vesting's id and the transaction. No key, seed or recovery words are ever needed. A request is not proof that its writer controls the address it names: anyone can read a bounce on the explorer and write first, also under the holder's own issue.
