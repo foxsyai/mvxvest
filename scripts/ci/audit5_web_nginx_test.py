@@ -42,12 +42,15 @@ HOSTS = {
         "gateway": "https://gateway.multiversx.com",
         "socket": "socket-api-ovh.multiversx.com",
         "wallet": "https://wallet.multiversx.com",
+        # MetaMask signs through the MultiversX Snap, which sdk-dapp frames from this page.
+        "snap": "https://snap.multiversx.com",
     },
     "devnet.mvxvest.io": {
         "api": "https://devnet-api.multiversx.com",
         "gateway": "https://devnet-gateway.multiversx.com",
         "socket": "devnet-socket-api.multiversx.com",
         "wallet": "https://devnet-wallet.multiversx.com",
+        "snap": "https://devnet-snap.multiversx.com",
     },
 }
 
@@ -158,9 +161,10 @@ class Policy(unittest.TestCase):
                     ),
                 )
                 self.assertEqual(csp["form-action"], ["'self'", net["wallet"]])
+                # WalletConnect's two verify pages and this network's MetaMask Snap page, nothing else.
                 self.assertEqual(
                     csp["frame-src"],
-                    ["https://verify.walletconnect.com", "https://verify.walletconnect.org"],
+                    ["https://verify.walletconnect.com", "https://verify.walletconnect.org", net["snap"]],
                 )
                 # Nothing of the other network: a devnet CSP must not reach mainnet hosts and the reverse.
                 other = [n for n in HOSTS if n != host][0]
