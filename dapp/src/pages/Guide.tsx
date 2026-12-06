@@ -2,18 +2,23 @@ import { Address } from '@multiversx/sdk-core';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { vesting as client } from 'chain/vesting';
-import { Card, ExplorerLink, PageTitle } from 'components/ui';
+import { Card, ExplorerLink, Info, PageTitle } from 'components/ui';
 import {
   contractAddress,
   contractCodeHashes,
   GITHUB_REPO_URL,
   keyCollections,
   ownerMultisig,
-  ownerQuorum,
   ownerSigners,
   ownerSignersDistinct
 } from 'config';
-import { useAsync, useKeyStamping } from 'hooks';
+import {
+  sameMembers,
+  useAsync,
+  useKeyCollections,
+  useKeyStamping,
+  useOwnerFacts
+} from 'hooks';
 import { percentOf } from 'vesting/fees';
 import { formatAmount } from 'vesting/format';
 import { keyId } from 'vesting/identifiers';
@@ -160,18 +165,107 @@ const Fact = ({
 /**
  * How every contract's address starts in hexadecimal: 8 zero bytes and the VM
  * type. A Ledger Flex shows at least 16 characters past it on a claim of one
- * key; a Nano S Plus or X ends inside it (ledger_check_guide_device_view.test.tsx).
+ * key. A Nano S Plus or X shows 45 characters of the data by the MultiversX
+ * app's source (64 in base64, "..." over the last four; not seen on a device):
+ * one key ends before the contract, several keys and a token's vesting 4
+ * characters past this (ledger_check_guide_device_view.test.tsx, sixth audit
+ * A6-SGN-01).
  */
 const CONTRACT_HEX_COMMON = '00000000000000000500';
 
+/** What the chain says about the owner this build names (sixth audit, A6-FRK-01). */
+const Owner = () => {
+  const { facts, failed } = useOwnerFacts();
+  const explorer = `/accounts/${ownerMultisig}`;
+  if (!ownerMultisig)
+    return (
+      <Fact label='Owner'>
+        <span className='font-sans text-muted'>
+          not named in this build, so not checked
+        </span>
+      </Fact>
+    );
+  if (facts?.kind === 'wallet')
+    return (
+      <Fact
+        label='Owner: one wallet, which can upgrade the contract alone'
+        path={explorer}
+      >
+        {ownerMultisig}
+      </Fact>
+    );
+  if (facts?.kind === 'contract')
+    return (
+      <Fact
+        label='Owner: a contract that does not answer as a multisig'
+        path={explorer}
+      >
+        {ownerMultisig}
+      </Fact>
+    );
+  if (facts?.kind === 'multisig')
+    return (
+      <>
+        <Fact label='Owner, a multisig' path={explorer}>
+          {ownerMultisig}
+        </Fact>
+        <Fact label='Owner quorum'>
+          {facts.quorum} of {facts.board.length} signatures
+        </Fact>
+        <div className='sm:col-span-2'>
+          <dt className='text-xs text-muted'>
+            The owner&apos;s signers
+            {/* A statement of the build, made only of the signers the chain
+                confirms. */}
+            {ownerSignersDistinct &&
+              sameMembers(facts.board, ownerSigners) &&
+              `, ${facts.board.length} different people`}
+          </dt>
+          <dd className='mt-0.5 space-y-0.5 font-mono text-sm break-all'>
+            {facts.board.map((signer) => (
+              <div key={signer}>{signer}</div>
+            ))}
+          </dd>
+        </div>
+      </>
+    );
+  // Unread or unreadable: nothing about the owner is taken from the build.
+  return (
+    <>
+      <Fact label='Owner' path={explorer}>
+        {ownerMultisig}
+      </Fact>
+      <Fact label='Owner quorum and signers'>
+        <span className='font-sans text-muted'>
+          {failed
+            ? 'could not be read from the chain right now'
+            : 'reading the chain'}
+        </span>
+      </Fact>
+    </>
+  );
+};
+
 /**
  * The identifiers to compare against: a clone of the site, or a key from a
- * look-alike collection, differs in at least one of them (red team RT8).
+ * look-alike collection, differs in at least one of them (red team RT8). The
+ * collections and the owner's quorum and signers are the chain's (sixth
+ * audit, A6-FRK-01 and A6-FRK-03).
  */
-const Verify = () =>
-  contractAddress ? (
+const Verify = () => {
+  const collections = useKeyCollections().shown;
+  if (!contractAddress) return null;
+  return (
     <Card className='md:col-span-2'>
-      <h2 className='font-bold'>Check that it is the real mvxvest</h2>
+      <h2 className='font-bold'>
+        Check that it is the real mvxvest{' '}
+        <Info label='Where these come from'>
+          The owner&apos;s kind, quorum and signers are what the chain says when
+          this page opens. Every page compares them with what this site was
+          built for. It does the same for the code, the owner and the key
+          collections. It warns at the top if one differs.
+        </Info>
+      </h2>
       <dl className='mt-3 grid gap-4 sm:grid-cols-2'>
         <Fact label='Contract' path={`/accounts/${contractAddress}`}>
           {contractAddress}
@@ -182,35 +276,13 @@ const Verify = () =>
         <Fact label='Code hash (reproducible build)' small>
           {contractCodeHashes.join(', ')}
         </Fact>
-        <Fact label='Claim keys' path={`/collections/${keyCollections.claim}`}>
-          {keyCollections.claim}
+        <Fact label='Claim keys' path={`/collections/${collections.claim}`}>
+          {collections.claim}
         </Fact>
-        <Fact
-          label='Cancel keys'
-          path={`/collections/${keyCollections.cancel}`}
-        >
-          {keyCollections.cancel}
+        <Fact label='Cancel keys' path={`/collections/${collections.cancel}`}>
+          {collections.cancel}
         </Fact>
-        <Fact label='Owner, a multisig' path={`/accounts/${ownerMultisig}`}>
-          {ownerMultisig}
-        </Fact>
-        <Fact label='Owner quorum'>
-          {ownerQuorum.signatures} of {ownerQuorum.signers} signatures
-        </Fact>
-        {ownerSigners.length > 0 && (
-          <div className='sm:col-span-2'>
-            <dt className='text-xs text-muted'>
-              The owner&apos;s signers
-              {ownerSignersDistinct &&
-                `, ${ownerSigners.length} different people`}
-            </dt>
-            <dd className='mt-0.5 space-y-0.5 font-mono text-sm break-all'>
-              {ownerSigners.map((signer) => (
-                <div key={signer}>{signer}</div>
-              ))}
-            </dd>
-          </div>
-        )}
+        <Owner />
       </dl>
       <p className='mt-3 text-sm text-muted'>
         A key from any other collection is not from mvxvest, whatever its name
@@ -234,19 +306,22 @@ const Verify = () =>
         @01@ and then the contract. The key&apos;s number never starts with 00.
         For several keys and for a vesting of a token that pays the EGLD fee the
         contract comes right after MultiESDTNFTTransfer@. What the screen shows
-        of the contract must match the start of the form above. On a Nano S Plus
-        or a Nano X one key&apos;s data ends inside the zeros every contract
-        starts with; there the site&apos;s address is the check that counts. On
-        any other Ledger a claim shows at least{' '}
+        of the contract must match the start of the form above. By the
+        MultiversX app&apos;s code, a Nano S Plus or a Nano X shows too little
+        of the contract, for one key, several keys and a token&apos;s vesting
+        alike: there the site&apos;s address is the check that counts. On any
+        other Ledger a claim shows at least{' '}
         <span className='font-mono break-all text-ink'>
           {Address.newFromBech32(contractAddress)
             .toHex()
             .slice(0, CONTRACT_HEX_COMMON.length + 16)}
         </span>{' '}
-        there; if it does not, do not sign.
+        there; if it does not, do not sign. A cancel must show these characters
+        too; if it shows fewer, do not sign.
       </p>
     </Card>
-  ) : null;
+  );
+};
 
 export const Guide = () => (
   <div className='mx-auto max-w-3xl'>
@@ -435,11 +510,15 @@ export const Guide = () => (
         The claim key is an ordinary NFT: send it from your wallet to another
         address and the right to claim goes with it. Whoever holds it now
         claims; nothing else changes. <KeyNameOnSale /> before buying one, look
-        its vesting up here right before paying, by its number or by the
-        key&apos;s identifier ({keyId(keyCollections.claim, 7)}
+        its vesting up here right before paying, by the key&apos;s full
+        identifier ({keyId(keyCollections.claim, 7)}
         ), for what was claimed, what is still claimable and who holds the
-        cancel key. Whoever holds a cancel key can stop the vesting at any
-        moment and keep what has not vested by then.
+        cancel key. The vesting&apos;s number or the key&apos;s name alone
+        proves nothing: a look-alike key from another collection carries the
+        same name and number. Never leave an offer on a claim key or on the
+        collection: an offer is paid when the holder accepts it, which can be
+        right after they claimed. Whoever holds a cancel key can stop the
+        vesting at any moment and keep what has not vested by then.
       </p>
     </Step>
 
@@ -489,7 +568,9 @@ export const Guide = () => (
         multisig and replaces the code: every promise on this page holds for the
         code as it is; beyond it, you trust the multisig and its signers (named
         below). Each version is a reproducible build whose code hash anyone can
-        check (below).
+        check (below). An upgrade keeps the same address and the same keys, so
+        there is never anything to move: a message that asks you to send a key
+        to a new contract is a scam.
       </li>
       <li>
         <b className='text-ink'>Smart contracts as beneficiaries.</b> A smart
@@ -522,7 +603,9 @@ export const Guide = () => (
       </li>
       <li>
         <b className='text-ink'>Your keys never reach this site.</b> Every
-        transaction is signed in your own wallet. The source is{' '}
+        transaction is signed in your own wallet. Nobody from mvxvest will ever
+        message you to ask for a key, your secret words or a signature. The
+        source is{' '}
         <a
           href={GITHUB_REPO_URL}
           target='_blank'

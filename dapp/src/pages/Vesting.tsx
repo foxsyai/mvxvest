@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { historyOf, keyHolder } from 'chain/reads';
 import { vesting as client } from 'chain/vesting';
 import { OwnersOnly } from 'components/tx/Refused';
@@ -29,15 +29,22 @@ import {
   useDeficit,
   useKeyStamping,
   usePayoutCheck,
+  useReread,
   useSigningRecord,
   useToken
 } from 'hooks';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import { describeCurve, STATUS_LABEL, statusOf } from 'vesting/describe';
-import { isVestingNumber } from 'vesting/identifiers';
+import { isVestingNumber, keyId } from 'vesting/identifiers';
 import { nextRelease } from 'vesting/schedule';
 
-const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+const Fact = ({
+  label,
+  children
+}: {
+  label: ReactNode;
+  children: ReactNode;
+}) => (
   <div>
     <dt className='text-xs text-muted'>{label}</dt>
     <dd className='mt-0.5'>{children}</dd>
@@ -45,21 +52,59 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /**
- * A key sent to a smart contract that could not take it comes back to the
- * vesting contract, which holds it until the owner returns it (main audit D4).
+ * A key by its identifier, as a wallet, the explorer and a marketplace show it
+ * (VESTKEY-f56bea-0a): never the collection and a decimal number, which reads
+ * as the identifier of another key (sixth audit, A6-RED-04).
  */
-const Bounced = () => (
-  <span className='text-warn'>
-    could not be delivered: the vesting contract holds it until the owner
-    returns it
-    <Info label='About a returned key'>
-      The wallet or smart contract it was sent to could not receive it, so it
-      came back. Nothing is lost: the tokens stay in the contract. Only the
-      owner multisig can send the key on, by a vote (recoverBouncedKey). Ask the
-      creator or the owner to have it returned.
-    </Info>
-  </span>
+const KeyName = ({
+  collection,
+  nonce
+}: {
+  collection: string;
+  nonce: number;
+}) => {
+  const id = keyId(collection, nonce);
+  return (
+    <span className='break-all font-mono'>
+      <ExplorerLink path={`/nfts/${id}`}>{id}</ExplorerLink>
+    </span>
+  );
+};
+
+/**
+ * A key sent to a smart contract that could not take it comes back to the
+ * vesting contract, which holds it until the owners send it on (main audit
+ * D4). Only they can: the creator cannot (sixth audit, A6-RED-02). `ask`: say
+ * how to reach them, when no notice above says it already.
+ */
+const Bounced = ({ ask = false }: { ask?: boolean }) => (
+  <>
+    <span className='text-warn'>
+      could not be delivered: the vesting contract holds it until the owners
+      send it on
+      <Info label='About a returned key'>
+        The wallet or smart contract it was sent to could not receive it, so it
+        came back. Nothing is lost: the tokens stay in the contract. Only the
+        owners&apos; multisig can send the key on, by a vote
+        (recoverBouncedKey); the creator cannot. It belongs to the address it
+        was going to, as the events of that transaction show.
+      </Info>
+    </span>
+    {ask && (
+      <span className='mt-1 block text-sm'>
+        <OwnersOnly />
+      </span>
+    )}
+  </>
 );
+
+/**
+ * An offer is paid when the key's holder accepts it, which they can do right
+ * after a claim: reading this page right before paying does not cover it
+ * (sixth audit, A6-KEY-06).
+ */
+const NO_OFFERS =
+  'Never leave an offer on a claim key or on the collection: an offer is paid when the holder accepts it, which can be right after they claimed.';
 
 /**
  * The vesting page's address segment, checked before anything is read or
@@ -83,6 +128,8 @@ export const VestingPage = () => {
 const VestingView = () => {
   const params = useParams();
   const id = Number(params.id);
+  // Set by the Key page when a cancel key was looked up (sixth audit, A6-KEY-05).
+  const cancelKeyLookedUp = useSearchParams()[0].get('key') === 'cancel';
   const isLoggedIn = useGetIsLoggedIn();
   const { address } = useGetAccount();
   const [action, setAction] = useState<'claim' | 'cancel' | null>(null);
@@ -143,6 +190,28 @@ const VestingView = () => {
         .cancel(address, data.data!.collections.cancel, [v!.cancelNonce])
         .then((tx) => [tx]),
     [address, data.data, v]
+  );
+  // The figures go on following the chain while the page stays open: a buyer
+  // reads it right before paying, while a seller may have claimed meanwhile
+  // (sixth audit, A6-RED-05). The vesting and who holds its keys are asked
+  // anew; the history comes through the cache. Not while a signing panel is
+  // open: what it is about to sign must not change under it.
+  const collections = data.data?.collections;
+  useReread(
+    () => {
+      data.reload();
+      history.reload();
+    },
+    v && collections
+      ? [
+          `getVesting:[${v.id}]`,
+          `/nfts/${keyId(collections.claim, v.claimNonce)}`,
+          v.cancelNonce
+            ? `/nfts/${keyId(collections.cancel, v.cancelNonce)}`
+            : ''
+        ]
+      : [],
+    action !== null
   );
 
   if (data.error && !v) {
@@ -243,6 +312,14 @@ const VestingView = () => {
         </Badge>
       </div>
 
+      {/* Someone offered a cancel key reads what the claim key can claim:
+          nothing on this page is theirs to claim (sixth audit, A6-KEY-05). */}
+      {cancelKeyLookedUp && (
+        <Notice tone='warn'>
+          <b>You looked up this vesting&apos;s cancel key.</b> A cancel key
+          cannot claim.
+        </Notice>
+      )}
       {/* The chain's books go on saying "claimed" after a payout was refused
           at the wallet, and the claim key is gone from it: only this page can
           say what really happened (fifth audit, RT-1). */}
@@ -294,7 +371,7 @@ const VestingView = () => {
           <Notice tone='warn'>
             The owner has turned the stamp off: a claim key&apos;s name no
             longer shows what has been claimed since. Before buying this one,
-            read this page right before paying.
+            read this page right before paying. {NO_OFFERS}
           </Notice>
         )}
       {v.cancelable && v.cancelledAt === 0 && (
@@ -331,11 +408,18 @@ const VestingView = () => {
               the key itself never shows what was claimed or whether the vesting
               was cancelled.
             </>
-          )}
+          )}{' '}
+          {NO_OFFERS}
         </Notice>
       )}
 
       <Card className='space-y-4'>
+        {Boolean(data.error) && (
+          <p className='text-xs text-warn'>
+            Could not read this vesting again just now: the figures below may be
+            out of date.
+          </p>
+        )}
         <Progress
           total={v.total}
           vested={v.vested}
@@ -654,7 +738,15 @@ const VestingView = () => {
         <h2 className='font-bold'>Keys and people</h2>
         <dl className='grid gap-4 sm:grid-cols-2'>
           <Fact
-            label={`Claim key (${data.data!.collections.claim} #${v.claimNonce})`}
+            label={
+              <>
+                Claim key{' '}
+                <KeyName
+                  collection={data.data!.collections.claim}
+                  nonce={v.claimNonce}
+                />
+              </>
+            }
           >
             {claimHolder === undefined ? (
               <span className='text-muted'>could not be read right now</span>
@@ -674,9 +766,17 @@ const VestingView = () => {
           </Fact>
           <Fact
             label={
-              v.cancelNonce
-                ? `Cancel key (${data.data!.collections.cancel} #${v.cancelNonce})`
-                : 'Cancel key'
+              v.cancelNonce ? (
+                <>
+                  Cancel key{' '}
+                  <KeyName
+                    collection={data.data!.collections.cancel}
+                    nonce={v.cancelNonce}
+                  />
+                </>
+              ) : (
+                'Cancel key'
+              )
             }
           >
             {!v.cancelable ? (
@@ -686,7 +786,7 @@ const VestingView = () => {
             ) : cancelHolder === undefined ? (
               <span className='text-muted'>could not be read right now</span>
             ) : cancelHolder === contractAddress ? (
-              <Bounced />
+              <Bounced ask />
             ) : cancelHolder ? (
               <AddressText address={cancelHolder} />
             ) : v.cancelledAt !== 0 ? (

@@ -129,17 +129,21 @@ export const VestingGrid = ({
 };
 
 /**
- * When the wallet holds more claim keys than the API can list, says so: only
- * worth a read when the list is already that long.
+ * When the wallet holds more keys than could be read, says so: only worth a
+ * read when the list is already that long. The API lists keys by the text of
+ * their identifier, not by age, so the ones left out can be old or new (sixth
+ * audit, A6-KEY-03).
  */
 export const KeyWindowNote = ({
   address,
   collection,
-  listed
+  listed,
+  what = 'claim keys'
 }: {
   address: string;
   collection: string;
   listed: number;
+  what?: 'claim keys' | 'cancel keys';
 }) => {
   const { data: held } = useAsync(
     async () => (listed >= 9_000 ? keysCount(address, collection) : 0),
@@ -148,10 +152,9 @@ export const KeyWindowNote = ({
   if (!held || held <= listed) return null;
   return (
     <Notice tone='warn'>
-      This wallet holds {held.toLocaleString('en-US')} claim keys, more than the
-      network&apos;s API lists ({listed.toLocaleString('en-US')} are shown, the
-      newest vestings included). Sending unwanted keys to another wallet brings
-      the others into view.
+      This wallet holds {held.toLocaleString('en-US')} {what}, more than could
+      be read: {listed.toLocaleString('en-US')} are shown. Sending unwanted keys
+      to another wallet brings the others into view.
     </Notice>
   );
 };

@@ -1,5 +1,12 @@
 import { Address } from '@multiversx/sdk-core';
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactNode,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import { Link } from 'react-router-dom';
 import { balancesOf, createdIdsOf, TxOutcome } from 'chain/reads';
 import type { Sent } from 'chain/send';
@@ -17,6 +24,7 @@ import {
   PageTitle,
   Spinner
 } from 'components/ui';
+import { BeneficiaryTable } from 'components/vesting/BeneficiaryTable';
 import { ScheduleChart } from 'components/vesting/Chart';
 import { ReleaseTable } from 'components/vesting/ReleaseTable';
 import { IssuerPowers } from 'components/vesting/TokenTrust';
@@ -122,6 +130,8 @@ interface Review {
   account: string;
   tokenId: string;
   batches: NewVesting[][];
+  /** Per vesting, in the order of `batches`: the line it was read from. */
+  lines: number[];
   cancelable: boolean;
   label: string;
   fee: bigint;
@@ -277,13 +287,15 @@ export const Create = () => {
     list: Beneficiary[];
     errors: { line: number; message: string }[];
     repeated: string[];
+    header: { line: number; text: string } | null;
   } => {
     if (mode === 'csv') {
       const result = parseBeneficiaries(csv, decimals);
       return {
         list: result.rows,
         errors: result.errors,
-        repeated: result.repeated
+        repeated: result.repeated,
+        header: result.header
       };
     }
     // One line per row, empty ones included, so "line N" is row N; an empty
@@ -295,7 +307,8 @@ export const Create = () => {
     return {
       list: result.rows,
       errors: result.errors,
-      repeated: result.repeated
+      repeated: result.repeated,
+      header: null
     };
   }, [mode, csv, rows, decimals]);
 
@@ -545,6 +558,7 @@ export const Create = () => {
       account: address,
       tokenId,
       batches,
+      lines: beneficiaries.list.map((b) => b.line),
       cancelable: cancelable === true,
       label,
       fee,
@@ -562,6 +576,24 @@ export const Create = () => {
   };
 
   const anySent = review ? review.hashes.some(Boolean) : false;
+  // Who receives what, as the review shows it: once open, from the vestings
+  // it froze and signs (each with the line it came from), else from the form.
+  const reviewBatches = review?.batches;
+  const reviewLines = review?.lines;
+  const toCreate = useMemo(
+    () =>
+      reviewBatches && reviewLines
+        ? reviewBatches.flat().map((v, index) => ({
+            line: reviewLines[index],
+            address: v.beneficiary,
+            amount: v.total
+          }))
+        : beneficiaries.list,
+    [reviewBatches, reviewLines, beneficiaries.list]
+  );
+  // Rendered a moment after the box, so typing in a long list stays quick.
+  const listShown = useDeferredValue(beneficiaries.list);
+  const toCreateShown = useDeferredValue(toCreate);
   const openAttempt = review?.attempts.find((attempt) => !attempt.sent);
   const indexes = review ? review.batches.map((_, index) => index) : [];
   const resultOf = (index: number) => {
@@ -995,6 +1027,15 @@ export const Create = () => {
                   placeholder={'address,amount\nerd1...,1000\nerd1...,2500.5'}
                 />
               </Field>
+              {beneficiaries.header && (
+                <p className='text-sm text-muted'>
+                  Line {beneficiaries.header.line} is taken as the header, not
+                  as a vesting:{' '}
+                  <span className='font-mono break-all text-ink'>
+                    {beneficiaries.header.text}
+                  </span>
+                </p>
+              )}
             </div>
           )}
           {shownErrors.length > 0 && (
@@ -1044,6 +1085,15 @@ export const Create = () => {
               <Amount units={sum} decimals={decimals} ticker={ticker} /> in
               total.
             </p>
+          )}
+          {/* Line by line what the list became: the box can show lines
+              that are not what it holds (sixth audit, A6-SGN-02). */}
+          {mode === 'csv' && beneficiaries.list.length > 0 && token && (
+            <BeneficiaryTable
+              rows={listShown}
+              decimals={decimals}
+              ticker={ticker}
+            />
           )}
         </Step>
 
@@ -1415,6 +1465,14 @@ export const Create = () => {
           </dl>
         ) : (
           <p className='text-sm text-muted'>Fill in the steps above.</p>
+        )}
+        {(review || (token && beneficiaries.list.length > 0)) && (
+          <BeneficiaryTable
+            rows={toCreateShown}
+            decimals={review?.decimals ?? decimals}
+            ticker={review ? review.ticker : ticker}
+            title='Who receives what'
+          />
         )}
         {tooMuch && (
           <Notice tone='danger'>

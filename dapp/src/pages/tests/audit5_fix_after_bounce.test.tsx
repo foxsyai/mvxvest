@@ -217,7 +217,7 @@ describe('the signing panel after a bounce', () => {
     expect(text).toMatch(/frozen/);
     expect(
       screen.getByRole('link', { name: /issue/ }).getAttribute('href')
-    ).toMatch(/github\.com\/foxsyai\/mvxvest\/issues$/);
+    ).toMatch(/github\.com\/foxsyai\/mvxvest\/issues\/new$/);
     expect(text).not.toMatch(/Received in this wallet/);
   });
 
@@ -328,7 +328,7 @@ describe('the Vesting page', () => {
     expect(text).toMatch(/only the owners' multisig/i);
     expect(
       screen.getByRole('link', { name: /issue/ }).getAttribute('href')
-    ).toMatch(/\/issues$/);
+    ).toMatch(/\/issues\/new$/);
     // Not only a smart contract: a wallet can refuse a payout too.
     expect(text).toMatch(/wallet/);
   });
@@ -413,7 +413,7 @@ describe('My vestings, afterwards', () => {
     expect(text).toMatch(/held by the contract/);
     expect(
       screen.getByRole('link', { name: /issue/ }).getAttribute('href')
-    ).toMatch(/\/issues$/);
+    ).toMatch(/\/issues\/new$/);
   });
 
   it('nothing refused, nothing said', async () => {

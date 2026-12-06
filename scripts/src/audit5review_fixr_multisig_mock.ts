@@ -118,6 +118,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({ returnData, returnCode: "ok" });
   }
   process.stderr.write(`AUDIT5REVIEW_READ ${url}\n`);
+  // The multisig owns the vesting contract, as on both networks: the tool reads it (sixth audit, A6-FRK-04).
+  if (url.endsWith(`/accounts/${MAINNET_CONTRACT}`))
+    return json({ ownerAddress: MULTISIG });
   if (url.includes("withGuardianInfo"))
     return json({ nonce: 7, isGuarded: false });
   return json({});

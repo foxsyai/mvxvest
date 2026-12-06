@@ -64,18 +64,41 @@ export const createdVestings = async (
 };
 
 /**
+ * The newest cancel key's nonce, 0 when none was minted. A cancel key is
+ * minted only for a cancelable vesting, so cancel nonces run behind vesting
+ * ids (review of PR #20). getVestingByCancelNonce is set at every mint and
+ * kept after a burn, so the nonces it knows are exactly 1 to the newest: a
+ * binary search up to `upTo` (the vesting count, which no cancel nonce
+ * passes) finds it in about log2(upTo) reads.
+ */
+export const newestCancelNonce = async (upTo: number): Promise<number> => {
+  let minted = 0;
+  let never = upTo + 1;
+  while (never - minted > 1) {
+    const middle = minted + Math.floor((never - minted) / 2);
+    if (await vesting.vestingByCancelNonce(middle)) minted = middle;
+    else never = middle;
+  }
+  return minted;
+};
+
+/**
  * Vestings whose cancel key `address` holds although it did not create them
  * (a key sent on to a treasury, a multisig, a new owner), newest first: each
- * cancel key held that is not one of `known` is looked up by its nonce.
+ * cancel key held that is not one of `known` is looked up by its nonce, the
+ * newest `limit` of them (one read each; the page lists more on request and
+ * says how many it holds, sixth audit A6-KEY-04). `newestNonce` lets the read
+ * of the keys get past the API's window (keysHeld).
  */
 export const cancelKeysOfOthers = async (
   address: string,
   cancelCollection: string,
   known: Vesting[],
-  limit = 100
+  limit = 100,
+  newestNonce?: number | (() => Promise<number>)
 ): Promise<Vesting[]> => {
   const mine = new Set(known.map((v) => v.cancelNonce));
-  const others = (await keysHeld(address, cancelCollection))
+  const others = (await keysHeld(address, cancelCollection, newestNonce))
     .filter((nonce) => !mine.has(nonce))
     .slice(-limit);
   const ids: number[] = [];
@@ -103,4 +126,36 @@ export const tokenVestings = async (
   for (const part of chunks(ids, 100))
     list.push(...(await vesting.vestings(part)));
   return { list: list.sort((a, b) => b.id - a.id), count };
+};
+
+/**
+ * What the holders of cancel keys can still pull back from the vestings of a
+ * token older than the newest `listed` that the Token page shows: a lock can
+ * be buried under newer vestings, so this one figure is read further (sixth
+ * audit, A6-KEY-01). Each 100 vestings take two reads (measured on devnet on
+ * 5 Dec 2026: about 0.12 s each, 38 KB together), so at most `limit` vestings
+ * are read in all; `unread` is how many of the oldest were left out. It stops
+ * reading once `stopped` says the page is gone.
+ */
+export const olderPullable = async (
+  token: string,
+  count: number,
+  listed: number,
+  limit = 10_000,
+  stopped: () => boolean = () => false
+): Promise<{ pullable: bigint; unread: number }> => {
+  const end = Math.max(0, count - listed);
+  const start = Math.max(0, Math.min(end, count - limit));
+  let pullable = 0n;
+  for (let from = start; from < end; from += 100) {
+    if (stopped()) throw new Error('no longer shown');
+    const ids = await vesting.idsByToken(
+      token,
+      from,
+      Math.min(100, end - from)
+    );
+    for (const v of await vesting.vestings(ids))
+      if (v.cancelable && v.cancelledAt === 0) pullable += v.total - v.vested;
+  }
+  return { pullable, unread: start };
 };

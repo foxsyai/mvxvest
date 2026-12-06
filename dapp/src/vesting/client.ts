@@ -16,7 +16,7 @@ import {
   Transaction,
   TransactionsFactoryConfig
 } from '@multiversx/sdk-core';
-import { DEFAULT_LIMITS, Limits } from './batches';
+import { creationGas, DEFAULT_LIMITS, Limits } from './batches';
 import { tokenFeeOf, tokenFeeOfAll } from './fees';
 import abiJson from './mvxvest.abi.json';
 import { Curve, Schedule } from './schedule';
@@ -127,6 +127,10 @@ export const toVesting = (raw: any): Vesting => ({
   refunded: big(raw.refunded),
   timestamp: num(raw.timestamp)
 });
+
+/** Explicit tranches of a schedule, for its gas. */
+const tranchesOf = (schedule: Schedule) =>
+  schedule.curve.kind === 'tranches' ? schedule.curve.tranches.length : 0;
 
 /** A schedule as the ABI's native argument. */
 const scheduleArg = (schedule: Schedule) => ({
@@ -412,7 +416,9 @@ export class VestingClient {
           cancelable,
           label
         ],
-        gasLimit: 0n,
+        // The site's measurement, which prepare() replaces with the
+        // network's figure (or starts its simulation from).
+        gasLimit: creationGas(1, cancelable, tranchesOf(entry.schedule)),
         ...this.payment(
           token,
           entry.total,
@@ -452,7 +458,12 @@ export class VestingClient {
         contract: this.address,
         function: 'createBatch',
         arguments: args,
-        gasLimit: 0n,
+        // As in create().
+        gasLimit: creationGas(
+          entries.length,
+          cancelable,
+          Math.max(0, ...entries.map((entry) => tranchesOf(entry.schedule)))
+        ),
         ...this.payment(
           token,
           sum,

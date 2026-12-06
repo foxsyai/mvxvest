@@ -17,13 +17,55 @@ export interface CsvResult {
   errors: { line: number; message: string }[];
   /** Addresses that appear more than once: allowed, but worth a look. */
   repeated: string[];
+  /** The line read as a header and skipped, for the page to say so. */
+  header: { line: number; text: string } | null;
 }
 
 /** Most lines one file may hold. */
 export const MAX_CSV_LINES = 5_000;
 
+/**
+ * Longest line read. A vesting line is an address (62 characters), an amount
+ * and a separator. A longer line wraps in the box on Create: what follows
+ * the wrap looks like a line of its own (sixth audit, A6-SGN-02).
+ */
+export const MAX_LINE_LENGTH = 200;
+
 const isAddress = (value: string) =>
   /^erd1[02-9ac-hj-np-z]{58}$/.test(value) && Address.isValid(value);
+
+const codePoint = (char: string) =>
+  `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** A character a text box shows differently or not at all (see lineProblem). */
+const UNREADABLE = /(?![\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/u;
+
+/**
+ * Why a line cannot be read as it shows; null when it can. The box on Create
+ * must show the lines the importer reads (sixth audit, A6-SGN-02), so a line
+ * is refused by its number when it holds what a text box shows differently
+ * or not at all: a control character (tab aside, the separator); an
+ * invisible or format character (U+200B, U+00AD, U+034F, U+202E and their
+ * kind); any space other than a plain one (a no-break space, U+2028); more
+ * than MAX_LINE_LENGTH characters between its first and last mark.
+ */
+const lineProblem = (line: string): string | null => {
+  const found = UNREADABLE.exec(line)?.[0];
+  if (found !== undefined) {
+    const name = codePoint(found);
+    if (/\p{Cc}/u.test(found))
+      return `A control character (${name}) is in this line: retype it.`;
+    if (/\p{Z}/u.test(found))
+      return `A special space or line break (${name}) is in this line: use plain spaces.`;
+    return `An invisible character (${name}) is in this line: retype it.`;
+  }
+  if (line.replace(/^[ \t]+|[ \t]+$/g, '').length > MAX_LINE_LENGTH)
+    return `The line is longer than ${MAX_LINE_LENGTH} characters (spaces count too).`;
+  return null;
+};
+
+/** Nothing on it but plain spaces and tabs. */
+const isBlank = (line: string) => /^[ \t]*$/.test(line);
 
 const splitLine = (line: string): { cells: string[]; separator: string } => {
   // Tab or semicolon when the file uses one; otherwise a comma, which then
@@ -43,17 +85,29 @@ const splitLine = (line: string): { cells: string[]; separator: string } => {
   return { cells: cells.map((value) => value.trim()), separator };
 };
 
-/** A first line that names its columns rather than holding a vesting. */
-const isHeader = (address: string, amount: string) =>
-  !isAddress(address.toLowerCase()) &&
-  !/^erd1/i.test(address) &&
-  !/^[\d.,\s_]+$/.test(amount);
+/**
+ * A first line that names its columns rather than holding a vesting: no
+ * "erd1" anywhere, at most two cells, no digit in the second, no cell longer
+ * than a column name (a mistyped address is longer).
+ * Its characters were checked like every line's. The page says which line
+ * it took for a header (sixth audit, A6-SGN-02).
+ */
+const isHeader = (line: string) => {
+  if (lineProblem(line) !== null || /erd1/i.test(line)) return false;
+  const { cells } = splitLine(line);
+  return (
+    !cells.slice(2).some((cell) => cell !== '') &&
+    !/\d/.test(cells[1] ?? '') &&
+    cells.every((cell) => cell.length <= 40)
+  );
+};
 
 /**
  * Parses "address,amount" lines; blank lines are skipped, and so is a header
- * when the file has one (`header`: a first line whose cells are neither an
- * address nor a number). Rows typed one by one pass `header: false`: their
- * first line is always a vesting, so a typo in it is an error, never skipped.
+ * when the file has one (`header`: see isHeader). A line ends at \n, \r\n
+ * or a bare \r, as a text box shows it. Rows typed one by one pass
+ * `header: false`: their first line is always a vesting, so a typo in it is
+ * an error, never skipped.
  */
 export const parseBeneficiaries = (
   text: string,
@@ -62,15 +116,13 @@ export const parseBeneficiaries = (
 ): CsvResult => {
   const rows: Beneficiary[] = [];
   const errors: CsvResult['errors'] = [];
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/);
-  const filled = lines.filter((line) => line.trim());
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  const firstIndex = lines.findIndex((line) => !isBlank(line));
+  const filled = lines.filter((line) => !isBlank(line)).length;
+  // Only the first line with anything on it can be a header.
+  const headed = header && firstIndex >= 0 && isHeader(lines[firstIndex]);
   // A header line does not count toward the limit.
-  const [firstAddress = '', firstAmount = ''] = filled.length
-    ? splitLine(filled[0]).cells
-    : [];
-  const headed =
-    header && filled.length > 0 && isHeader(firstAddress, firstAmount);
-  if (filled.length - (headed ? 1 : 0) > MAX_CSV_LINES) {
+  if (filled - (headed ? 1 : 0) > MAX_CSV_LINES) {
     return {
       rows,
       errors: [
@@ -79,19 +131,21 @@ export const parseBeneficiaries = (
           message: `At most ${MAX_CSV_LINES} beneficiaries per file.`
         }
       ],
-      repeated: []
+      repeated: [],
+      header: null
     };
   }
-  let first = true;
   lines.forEach((raw, index) => {
     const line = index + 1;
-    if (!raw.trim()) return;
+    if (isBlank(raw)) return;
+    if (headed && index === firstIndex) return;
+    const problem = lineProblem(raw);
+    if (problem) {
+      errors.push({ line, message: problem });
+      return;
+    }
     const { cells } = splitLine(raw);
     const [address = '', amountText = '', ...rest] = cells;
-    // Only the first line with anything on it can be a header.
-    const firstLine = first;
-    first = false;
-    if (header && firstLine && isHeader(address, amountText)) return;
     if (rest.some((cell) => cell !== '')) {
       errors.push({
         line,
@@ -130,7 +184,14 @@ export const parseBeneficiaries = (
   const repeated = [...seen]
     .filter(([, count]) => count > 1)
     .map(([address]) => address);
-  return { rows, errors, repeated };
+  return {
+    rows,
+    errors,
+    repeated,
+    header: headed
+      ? { line: firstIndex + 1, text: lines[firstIndex].trim() }
+      : null
+  };
 };
 
 /**

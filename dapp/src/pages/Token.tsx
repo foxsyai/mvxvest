@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
-import { tokenVestings } from 'chain/mine';
+import { olderPullable, tokenVestings } from 'chain/mine';
 import { vesting as client } from 'chain/vesting';
 import {
   Amount,
@@ -16,8 +16,7 @@ import {
 } from 'components/ui';
 import { CreatorLabel } from 'components/vesting/CreatorLabel';
 import { IssuerPowers, ShortfallNotice } from 'components/vesting/TokenTrust';
-import { keyCollections } from 'config';
-import { useAsync, useDeficit, useToken } from 'hooks';
+import { useAsync, useDeficit, useKeyCollections, useToken } from 'hooks';
 import { unlockCalendar } from 'vesting/calendar';
 import type { Vesting } from 'vesting/client';
 import { STATUS_LABEL, statusOf } from 'vesting/describe';
@@ -39,10 +38,13 @@ const monthLabel = new Intl.DateTimeFormat(undefined, {
  */
 export const Token = () => {
   const identifier = useParams().token ?? '';
+  // The collections the contract mints from, the build's until it answers
+  // (sixth audit, A6-FRK-03).
+  const collections = useKeyCollections().shown;
   const keys =
-    identifier === keyCollections.claim
+    identifier === collections.claim
       ? 'claim'
-      : identifier === keyCollections.cancel
+      : identifier === collections.cancel
         ? 'cancel'
         : null;
   if (!isTokenId(identifier) || keys)
@@ -51,7 +53,7 @@ export const Token = () => {
         <PageTitle back title='Token' />
         <Notice tone='warn'>
           {keys
-            ? `This is mvxvest's collection of ${keys} keys, not a token. Look a key up by its full identifier, such as ${keyId(identifier, 7)}, or by its vesting number.`
+            ? `This is mvxvest's collection of ${keys} keys, not a token. Look a key up by its full identifier (such as ${keyId(identifier, 7)}) or by its vesting number.`
             : 'Not a token identifier. One looks like FOXSY-5d5f3e: a ticker, a dash and six letters or digits.'}
         </Notice>
       </div>
@@ -59,7 +61,40 @@ export const Token = () => {
   return <TokenView key={identifier} identifier={identifier} />;
 };
 
+/** The ticker of an identifier: what comes before the dash. */
+const tickerOf = (identifier: string) => identifier.split('-')[0];
+
+/**
+ * Another collection with the ticker of one of mvxvest's key collections, as
+ * a marketplace shows it, is a look-alike: anyone can issue one whose keys
+ * carry the real names (sixth audit, A6-FRK-08). Shown above whatever the
+ * API answers for it, which for a collection is "no such token".
+ */
+const LookAlike = ({ identifier }: { identifier: string }) => {
+  // The collections the contract mints from, as on the rest of the page
+  // (A6-FRK-03).
+  const keyCollections = useKeyCollections().shown;
+  const kind = (['claim', 'cancel'] as const).find(
+    (k) =>
+      keyCollections[k] &&
+      keyCollections[k] !== identifier &&
+      tickerOf(keyCollections[k]) === tickerOf(identifier)
+  );
+  if (!kind) return null;
+  return (
+    <Notice tone='warn'>
+      Not one of mvxvest&apos;s key collections on this network. mvxvest&apos;s{' '}
+      {kind} keys are {keyCollections[kind]}: another collection with the same
+      ticker is a look-alike, whatever its keys&apos; names or pictures say.
+    </Notice>
+  );
+};
+
 const runsCancelable = (v: Vesting) => v.cancelable && v.cancelledAt === 0;
+
+/** "the 2,001 oldest vestings", "the 1 older vesting" */
+const theVestings = (n: number, which: string) =>
+  `the ${n.toLocaleString('en-US')} ${which} ${n === 1 ? 'vesting' : 'vestings'}`;
 
 /** Every vesting of one token: what is locked, vested and claimed, and when it unlocks. */
 const TokenView = ({ identifier }: { identifier: string }) => {
@@ -73,12 +108,34 @@ const TokenView = ({ identifier }: { identifier: string }) => {
     ]);
     return { totals, list, count };
   }, [identifier]);
+  // A lock can be buried under newer vestings (sixth audit, A6-KEY-01): what
+  // the holders of cancel keys can pull back is read from the older ones too.
+  // It stops reading once the page is left: it can take many reads.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const older = useAsync(async () => {
+    const read = data.data;
+    if (!read || read.count <= read.list.length) return null;
+    return olderPullable(
+      identifier,
+      read.count,
+      read.list.length,
+      undefined,
+      () => gone.current
+    );
+  }, [identifier, data.data]);
 
   if (!data.data || token.decimals === undefined) {
     const failed = (data.error && !data.data) || token.failed;
     return (
       <div className='space-y-4'>
         <PageTitle back title={identifier} />
+        <LookAlike identifier={identifier} />
         {token.missing ? (
           <Notice tone='warn'>No such token on this network.</Notice>
         ) : failed ? (
@@ -123,6 +180,10 @@ const TokenView = ({ identifier }: { identifier: string }) => {
     (sum, v) => (runsCancelable(v) ? sum + v.total - v.vested : sum),
     0n
   );
+  const olderCount = count - list.length;
+  const pullableAll = pullable + (older.data?.pullable ?? 0n);
+  // Exact once every vesting of the token was read for it.
+  const counted = !partial || (older.data != null && older.data.unread === 0);
   const claimedListed = list.reduce((sum, v) => sum + v.claimed, 0n);
   const calendar = unlockCalendar(list, now);
   const biggest = calendar.reduce(
@@ -139,6 +200,7 @@ const TokenView = ({ identifier }: { identifier: string }) => {
         lead={`${identifier}${token.verified === false ? ' (unverified: no registered logo or description)' : ''} · ${count.toLocaleString('en-US')} vestings`}
         info='Every vesting of this token, read from the contract.'
       />
+      <LookAlike identifier={identifier} />
       <ShortfallNotice
         shortfall={shortfall}
         failed={shortfallUnread}
@@ -174,16 +236,45 @@ const TokenView = ({ identifier }: { identifier: string }) => {
                     decimals={d}
                     ticker={token.ticker}
                   />
-                  {pullable > 0n && (
+                  {pullableAll > 0n && (
                     <span className='block text-xs font-normal text-warn'>
-                      {partial && 'at least '}
+                      {!counted && 'at least '}
                       <Amount
                         digits={2}
-                        units={pullable}
+                        units={pullableAll}
                         decimals={d}
                         ticker={token.ticker}
                       />{' '}
                       can still be pulled back by cancel key holders
+                    </span>
+                  )}
+                  {!counted && (
+                    <span className='block text-xs font-normal text-warn'>
+                      {older.data ? (
+                        <>
+                          Not read: {theVestings(older.data.unread, 'oldest')}.
+                          Whoever holds the cancel key of a cancelable one among
+                          them can pull back what has not vested.
+                        </>
+                      ) : older.error && !older.loading ? (
+                        <>
+                          Not counted: what cancel key holders can pull back
+                          from {theVestings(olderCount, 'older')}, which could
+                          not be read.{' '}
+                          <button
+                            type='button'
+                            onClick={older.reload}
+                            className='text-accent hover:underline'
+                          >
+                            Try again
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          Still reading {theVestings(olderCount, 'older')} for
+                          cancel keys.
+                        </>
+                      )}
                     </span>
                   )}
                 </>
@@ -221,6 +312,8 @@ const TokenView = ({ identifier }: { identifier: string }) => {
             below are computed from the newest{' '}
             {list.length.toLocaleString('en-US')} of{' '}
             {count.toLocaleString('en-US')} vestings.
+            {counted &&
+              ' What cancel key holders can pull back is read from all of them.'}
           </p>
         )}
       </Card>
@@ -283,7 +376,8 @@ const TokenView = ({ identifier }: { identifier: string }) => {
             <tbody>
               {list.slice(0, shown).map((v) => (
                 <tr key={v.id} className='border-b border-line/60'>
-                  <td className='py-1.5 pr-3'>
+                  {/* A label in its box keeps a readable width on a phone. */}
+                  <td className='min-w-40 py-1.5 pr-3'>
                     <Link to={`/v/${v.id}`} className='hover:text-accent'>
                       #{v.id}{' '}
                       {v.label && (

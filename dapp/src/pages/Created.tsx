@@ -1,6 +1,10 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { cancelKeysOfOthers, createdVestings } from 'chain/mine';
+import {
+  cancelKeysOfOthers,
+  createdVestings,
+  newestCancelNonce
+} from 'chain/mine';
 import { keysHeld, tokenInfo } from 'chain/reads';
 import { vesting as client } from 'chain/vesting';
 import { RefusedPayouts } from 'components/tx/Refused';
@@ -15,6 +19,7 @@ import {
 } from 'components/ui';
 import { PayoutGate } from 'components/vesting/PayoutCheck';
 import { VestingCard } from 'components/vesting/VestingCard';
+import { KeyWindowNote } from 'components/vesting/VestingList';
 import { useAsync, usePayoutCheck, useSigningRecord } from 'hooks';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import type { Vesting } from 'vesting/client';
@@ -22,8 +27,13 @@ import { downloadFile, toCsv } from 'vesting/csv';
 import { STATUS_LABEL, statusOf } from 'vesting/describe';
 import { isoDate, plainAmount } from 'vesting/format';
 
+/** Cancel keys of other creators' vestings are looked up this many at a time. */
+const OTHERS_PAGE = 100;
+
 export const Created = () => {
   const isLoggedIn = useGetIsLoggedIn();
+  // How many of the cancel keys of others' vestings are listed (A6-KEY-04).
+  const [othersShown, setOthersShown] = useState(OTHERS_PAGE);
   const { address } = useGetAccount();
   const [cancelling, setCancelling] = useState<Vesting | null>(null);
   // Each cancel gets a panel of its own, also one started while the last
@@ -45,12 +55,35 @@ export const Created = () => {
   const data = useAsync(async () => {
     if (!address) return null;
     const collections = await client.collections();
+    // Past the API's window, cancel keys are asked about by name from the
+    // newest cancel key down (sixth audit, A6-KEY-03). Cancel keys are minted
+    // only for cancelable vestings, so that is not the vesting count (review
+    // of PR #20). Read once, and only past the window.
+    let newestCancel: Promise<number> | undefined;
+    const newest = () =>
+      (newestCancel ??= client.vestingCount().then(newestCancelNonce));
     const [{ list, count }, cancelKeys] = await Promise.all([
       createdVestings(address),
-      keysHeld(address, collections.cancel)
+      keysHeld(address, collections.cancel, newest)
     ]);
-    const held = await cancelKeysOfOthers(address, collections.cancel, list);
-    return { collections, list, count, held, cancelKeys: new Set(cancelKeys) };
+    const held = await cancelKeysOfOthers(
+      address,
+      collections.cancel,
+      list,
+      othersShown,
+      newest
+    );
+    const mine = new Set(list.map((v) => v.cancelNonce));
+    // Every cancel key of a vesting not listed above, also those not looked up.
+    const othersHeld = cancelKeys.filter((nonce) => !mine.has(nonce)).length;
+    return {
+      collections,
+      list,
+      count,
+      held,
+      othersHeld,
+      cancelKeys: new Set(cancelKeys)
+    };
   }, [address]);
 
   const build = useCallback(
@@ -135,7 +168,7 @@ export const Created = () => {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const { list, count, held, cancelKeys } = data.data;
+  const { collections, list, count, held, othersHeld, cancelKeys } = data.data;
   // No other cancel while one is under way. Once its result is final and the
   // list is read again, the cards offer theirs with the result still shown.
   const busy = cancelling !== null && !signing.settled(address);
@@ -163,6 +196,12 @@ export const Created = () => {
         info='Every vesting this wallet created and how far each beneficiary has got. Cancel appears wherever this wallet holds the cancel key, also for vestings another wallet created and whose cancel key was sent here.'
       />
       <RefusedPayouts wallet={address} kind='cancelled' />
+      <KeyWindowNote
+        address={address}
+        collection={collections.cancel}
+        listed={cancelKeys.size}
+        what='cancel keys'
+      />
       {cancelling && (
         <PayoutGate
           key={round}
@@ -243,6 +282,12 @@ export const Created = () => {
               one. This wallet can cancel them; what has not vested comes here.
             </Info>
           </h2>
+          {othersHeld > held.length && (
+            <p className='text-sm text-muted'>
+              This wallet holds {othersHeld.toLocaleString('en-US')} such cancel
+              keys: the newest {held.length.toLocaleString('en-US')} are listed.
+            </p>
+          )}
           <div className='grid gap-4 lg:grid-cols-2'>
             {held.map((v) => (
               <VestingCard
@@ -253,6 +298,23 @@ export const Created = () => {
               />
             ))}
           </div>
+          {othersHeld > held.length && (
+            <Button
+              variant='secondary'
+              disabled={data.loading}
+              onClick={() => {
+                // Read again with more of them: what is listed stays meanwhile.
+                setOthersShown((shown) => shown + OTHERS_PAGE);
+                data.reload();
+              }}
+            >
+              List{' '}
+              {Math.min(OTHERS_PAGE, othersHeld - held.length).toLocaleString(
+                'en-US'
+              )}{' '}
+              more
+            </Button>
+          )}
         </section>
       )}
     </div>

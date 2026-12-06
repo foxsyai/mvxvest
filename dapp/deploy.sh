@@ -20,8 +20,8 @@ REMOTE_DIR="/var/www/mvxvest.io"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$NETWORK" in
-  mainnet|devnet|testnet) ;;
-  *) echo "Name the network: ./deploy.sh devnet | mainnet | testnet"; exit 1 ;;
+  mainnet|devnet) ;;
+  *) echo "Name the network: ./deploy.sh devnet | mainnet"; exit 1 ;;
 esac
 
 cd "$HERE"
@@ -34,9 +34,10 @@ fi
 
 # What goes live must be what is on GitHub, on every network (the guide's
 # pictures come from devnet, and both sites show their commit): no changed or
-# untracked file in dapp/ (Vite copies all of public/ into the build), and a
-# commit that origin/main already contains.
-[ -z "$(git status --porcelain --untracked-files=all -- .)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- .; exit 1; }
+# untracked file in dapp/ (Vite copies all of public/ into the build) or in the
+# nginx file (the build writes its content policy into the page: sixth audit,
+# A6-FRK-07); a commit that origin/main already contains.
+[ -z "$(git status --porcelain --untracked-files=all -- . :/scripts/server/nginx-mvxvest.io.conf)" ] || { echo "REFUSING: uncommitted changes. Commit and push first."; git status --short -- . :/scripts/server/nginx-mvxvest.io.conf; exit 1; }
 git fetch -q origin main
 git merge-base --is-ancestor HEAD origin/main ||
   { echo "REFUSING: $(git rev-parse --short HEAD) is not on origin/main. Push it first."; exit 1; }
@@ -69,17 +70,16 @@ pnpm audit --prod --audit-level=high ||
 # banner. CI checks the same, but a maintainer's merge can skip CI (fifth audit,
 # OPS-6). During an upgrade the config lists both hashes, so the old one still
 # passes here and the new one will. A read that fails refuses.
-if [ "$NETWORK" != testnet ]; then
-  case "$NETWORK" in
-    mainnet) API="https://api.multiversx.com" ;;
-    *)       API="https://devnet-api.multiversx.com" ;;
-  esac
-  CONFIG="src/config/config.$NETWORK.ts"
-  CONTRACT="$(tr -d ' \n' < "$CONFIG" | grep -oE "contractAddress='erd1[02-9ac-hj-np-z]{58}'" | cut -d"'" -f2 || true)"
-  [ -n "$CONTRACT" ] || { echo "REFUSING: no contract address in $CONFIG."; exit 1; }
-  CODE_HASH="$(curl -fsS --max-time 30 --retry 2 "$API/accounts/$CONTRACT?fields=codeHash")" ||
-    { echo "REFUSING: could not read the code hash of $CONTRACT from $API."; exit 1; }
-  python3 - "$CONFIG" "$CODE_HASH" <<'PY'
+case "$NETWORK" in
+  mainnet) API="https://api.multiversx.com" ;;
+  *)       API="https://devnet-api.multiversx.com" ;;
+esac
+CONFIG="src/config/config.$NETWORK.ts"
+CONTRACT="$(tr -d ' \n' < "$CONFIG" | grep -oE "contractAddress='erd1[02-9ac-hj-np-z]{58}'" | cut -d"'" -f2 || true)"
+[ -n "$CONTRACT" ] || { echo "REFUSING: no contract address in $CONFIG."; exit 1; }
+CODE_HASH="$(curl -fsS --max-time 30 --retry 2 "$API/accounts/$CONTRACT?fields=codeHash")" ||
+  { echo "REFUSING: could not read the code hash of $CONTRACT from $API."; exit 1; }
+python3 - "$CONFIG" "$CODE_HASH" <<'PY'
 import base64, json, re, sys
 config, answer = open(sys.argv[1]).read(), sys.argv[2]
 listed = re.search(r'contractCodeHashes = \[([^\]]*)\]', config)
@@ -93,7 +93,6 @@ if live not in known:
     sys.exit(f'REFUSING: the network runs {live}, which is not in contractCodeHashes of {sys.argv[1]}: {known}')
 print(f'The network runs {live}, listed in {sys.argv[1]}.')
 PY
-fi
 
 pnpm -s "copy-$NETWORK-config"
 pnpm -s exec jest --bail=0 --silent
@@ -122,15 +121,11 @@ grep -q 'Minified React error' build/assets/index-*.js ||
   { echo "REFUSING: build/ is a development build (NODE_ENV=${NODE_ENV:-unset} in the shell?)."; exit 1; }
 
 # devnet goes to its own host, which exists so the whole cycle can be tried with
-# play money; testnet is built but not published anywhere.
+# play money.
 case "$NETWORK" in
   mainnet) DIR="$REMOTE_DIR"; URL="https://mvxvest.io/" ;;
   devnet)  DIR="/var/www/devnet.mvxvest.io"; URL="https://devnet.mvxvest.io/" ;;
-  *)
-    echo
-    echo "Built for $NETWORK. There is no host for it: the build is in ./build."
-    exit 0
-    ;;
+  *) echo "REFUSING: no host for $NETWORK."; exit 1 ;;
 esac
 
 echo "Shipping to $REMOTE:$DIR ..."

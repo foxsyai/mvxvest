@@ -44,7 +44,7 @@ export const Account = () => {
           // echoed (fourth audit, WEB-1).
           isAddress(address) && (
             <span className='flex flex-wrap items-center gap-2'>
-              <AddressText address={address} link={false} />
+              <AddressText address={address} link={false} full />
               <ExplorerLink path={`/accounts/${address}`}>
                 on the explorer
               </ExplorerLink>

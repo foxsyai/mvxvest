@@ -111,7 +111,7 @@ The fixed limits were charged in full, about 1.5-1.7x the need: roughly 0.02 EGL
 
 ## Version 2 on devnet (13 Oct 2026)
 
-- **Upgrade from source:** a perform of 25.5M worked (7.5M for the multisig, 11.0M for the upgrade, 7M kept for the callback). mvxsafe measured 8.50M used by the upgrade itself, for 27,332 bytes. The 106M first budgeted was about ten times the need.
+- **Upgrade from source:** a perform of 25.5M worked (7.5M for the multisig, 11.0M for the upgrade, 7M kept for the callback). mvxsafe measured 8.50M used by the upgrade itself, for 27,332 bytes. The 106M first budgeted was about ten times the need. That budget held until VM hardening v1 (3 Dec 2026): see [below](#vm-hardening-v1-devnet-5-dec-2026).
 - **The largest batches with both fees:**
   - 49 vestings: 292M gas;
   - 32 cancelable vestings: 286M.
@@ -131,4 +131,24 @@ Go VM, the same harness before and after the fix:
 | Claim, 50 stamped keys of 1 token | 150,096,325 | 146,396,325 |
 | Cancel, 1 key | 5,476,112 | 5,495,652 |
 
-Devnet: the claim of a real and a frozen token's key used 10,677,637 gas on version 4 (10,576,847 on version 3), the upgrade's perform 26,307,040.
+Devnet: the claim of a real and a frozen token's key used 10,677,637 gas on version 4 (10,576,847 on version 3); the upgrade's perform worked with 26,307,040, until VM hardening v1 (next section).
+
+## VM hardening v1, devnet (5 Dec 2026)
+
+VM hardening v1 went live on mainnet on 3 Dec 2026 (epoch 2313) and on devnet at epoch 7040. Since then a contract that registers an asynchronous call pays 1,000 gas for each byte of the call's data past the first 256 (mx-chain-vm-go v1.5.54, `RegisterLegacyAsyncCall`). The owners' multisig makes every owner action as such a call, so it now pays for an upgrade's code (sixth audit, A6-PRO-01).
+
+An upgrade's call data is `upgradeContract@<the code in hex>@0500`. Version 4's 29,464 bytes give 58,949 bytes of data and 58,693,000 gas. The other owner calls stay under 256 bytes and pay nothing.
+
+Version 4 installed again over itself on devnet, through the 2 of 2 multisig (action #22; [DEPLOY.md](DEPLOY.md#version-4-re-installed-on-devnet-5-dec-2026) lists the transactions):
+
+| Perform | Limit | Result |
+|---|---|---|
+| The budget of before (7.5M + 11,807,040 + 7M) | 26,307,040 | failed "not enough gas" in the multisig, charged in full; the action kept its signatures |
+| The new budget (7.5M + 58,693,000 + 11,807,040 + 7M) | 85,000,040 | done, charged in full |
+
+Of the passing perform:
+- the multisig's own part used 64,336,864: 58,693,000 for the data and 5,643,864 for the rest (5,707,458 on 1 Nov);
+- the upgrade used 9,141,245 in the contract's shard, the same as on 1 Nov;
+- 6,458,200 were held for the callback, which came back with 11,521,931 and used 3,425,018.
+
+The least that works is about 79.9M; the tool's 85.0M is 1.06 times that. The four transactions (propose, sign and the two performs) cost 0.0017 xEGLD.

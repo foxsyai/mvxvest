@@ -301,18 +301,39 @@ export const When = ({
   </time>
 );
 
-export const shortAddress = (address: string, size = 6) =>
-  address.length > 2 * size + 4
-    ? `${address.slice(0, 4 + size)}…${address.slice(-size)}`
-    : address;
+/** How every smart contract's address starts: these characters tell nothing. */
+const CONTRACT_PREFIX = 'erd1qqqqqqqqqqqqqpgq';
 
-/** An address: shortened, copied on click, with a link to its page here. */
+/**
+ * An address in short: its first characters and its last ones (the checksum).
+ * A smart contract's first characters are the same for all contracts, so its
+ * short form shows the characters after them instead: otherwise only the
+ * checksum would tell two contracts apart, which a second contract can copy
+ * in minutes (sixth audit, A6-KEY-02).
+ */
+export const shortAddress = (address: string, size = 6) => {
+  if (address.length <= 2 * size + 4) return address;
+  const after = CONTRACT_PREFIX.length;
+  if (
+    address.startsWith(CONTRACT_PREFIX) &&
+    address.length > after + 4 + 2 * size
+  )
+    return `erd1q…pgq${address.slice(after, after + 4 + size)}…${address.slice(-size)}`;
+  return `${address.slice(0, 4 + size)}…${address.slice(-size)}`;
+};
+
+/**
+ * An address: shortened, copied on click, with a link to its page here.
+ * `full`: the whole address, for the address's own page.
+ */
 export const AddressText = ({
   address,
-  link = true
+  link = true,
+  full = false
 }: {
   address: string;
   link?: boolean;
+  full?: boolean;
 }) => {
   const [copied, setCopied] = useState(false);
   const copy = () => {
@@ -322,7 +343,7 @@ export const AddressText = ({
     });
   };
   return (
-    <span className='inline-flex items-center gap-1 font-mono text-sm'>
+    <span className='inline-flex max-w-full items-center gap-1 font-mono text-sm'>
       {link ? (
         <Link
           to={`/a/${address}`}
@@ -331,6 +352,8 @@ export const AddressText = ({
         >
           {shortAddress(address)}
         </Link>
+      ) : full ? (
+        <span className='break-all'>{address}</span>
       ) : (
         <span title={address}>{shortAddress(address)}</span>
       )}
