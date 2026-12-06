@@ -456,12 +456,30 @@ const sendOne = async (
 export const GUARDIAN_GAS = 50_000n;
 
 /**
- * How far above what was built a wallet may raise the gas price. sdk-dapp's
- * own panel offers a little more (Fast, Faster), but a thousandfold price
- * turned a signature's 0.0001 EGLD into about 0.1 EGLD in mvxsafe's audit of
- * the MetaMask change (SNP-01). Ten times stays far above any honest option.
+ * The highest gas price sdk-dapp's own sign panel (a Ledger's, MetaMask's) can
+ * offer: thirty times the minimum. A thousandfold price turned a signature's
+ * 0.0001 EGLD into about 0.1 EGLD in mvxsafe's audit of the MetaMask change
+ * (SNP-01), so a wallet's answer above what the panel offers is refused. The
+ * panel prices Fast and Faster from the network's gas station through
+ * sdk-dapp-utils' recommendGasPrice, whose only ceiling is MAX_GAS_PRICE =
+ * MIN_GAS_PRICE * 30, a fixed 1,000,000,000 * 30: the network's minimum, not
+ * the price built. On a busy network the panel's Fast for a claim is about
+ * sixteen times the minimum, so the old ceiling of ten times the price built
+ * refused the reader's own choice (seventh audit, A7-GAS-01).
  */
-export const GAS_PRICE_CEILING = 10n;
+export const MAX_OFFERED_GAS_PRICE = 30n * 1_000_000_000n;
+
+/**
+ * The most a wallet may hand back for a transaction built at `built`: what the
+ * panel can offer. Its Fast and Faster are never below a twentieth and a tenth
+ * more than what was built, which passes the cap above only for a price built
+ * over 27 times the minimum; every transaction here is built at the minimum
+ * (sdk-core's default).
+ */
+const gasPriceCeiling = (built: bigint) => {
+  const tenthMore = built + built / 10n;
+  return tenthMore > MAX_OFFERED_GAS_PRICE ? tenthMore : MAX_OFFERED_GAS_PRICE;
+};
 
 /** What was built, read before the wallet signs; the nonces, after sdk-dapp set them. */
 interface Built {
@@ -480,9 +498,9 @@ interface Built {
  * A6-SGN-03). Nor the nonce sdk-dapp set before the wallet saw it: one moved
  * ahead waits in the pool and runs later, when the gap fills (mvxsafe's
  * SNP-02). The gas limit may go up by a guardian's GUARDIAN_GAS and never down
- * (a transaction with less runs out); the gas price may go up to
- * GAS_PRICE_CEILING times. MetaMask's answer comes through the Snap's page,
- * another site's, which made these worth pinning.
+ * (a transaction with less runs out); the gas price may go up to what
+ * sdk-dapp's panel can offer (gasPriceCeiling). MetaMask's answer comes
+ * through the Snap's page, another site's, which made these worth pinning.
  */
 const answerProblem = (
   asked: Transaction[],
@@ -521,8 +539,8 @@ const answerProblem = (
                       : gasLimit > built.gasLimits[index] + GUARDIAN_GAS
                         ? `${which} with a gas limit raised by more than a guardian's ${GUARDIAN_GAS.toLocaleString('en-US')}`
                         : BigInt(theirs.gasPrice) >
-                            built.gasPrices[index] * GAS_PRICE_CEILING
-                          ? `${which} with a gas price over ${GAS_PRICE_CEILING} times the one built`
+                            gasPriceCeiling(built.gasPrices[index])
+                          ? `${which} with a gas price above the highest a wallet offers`
                           : null;
     } catch {
       return `${which} in a form that cannot be read`;

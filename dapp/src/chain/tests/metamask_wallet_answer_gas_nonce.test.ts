@@ -6,8 +6,10 @@
 //
 // - SNP-01: any gas price. The signer pays the price times the gas: a
 //   thousandfold price turns a claim's 0.0001 EGLD into about 0.1 EGLD.
-//   sdk-dapp's own panel may raise it a little (Fast, Faster), so up to ten
-//   times what was built is the wallet doing its work, above is refused.
+//   sdk-dapp's own panel (Ledger, MetaMask) prices Fast and Faster from the
+//   network's gas station, at most thirty times the minimum price (seventh
+//   audit, A7-GAS-01): up to that is the wallet doing its work, above is
+//   refused.
 // - SNP-02: any nonce. sdk-dapp sets the nonce on the transactions it was
 //   given before the wallet sees them; one moved ahead waits in the pool and
 //   runs later, when the gap fills, at a moment nobody chose.
@@ -150,17 +152,17 @@ describe('SNP-01: the gas price', () => {
     );
   });
 
-  it('control: ten times what was built still passes', async () => {
-    await sent((copy) => (copy.gasPrice = GAS_PRICE * 10n), ['hash-50']);
+  it("control: thirty times the minimum, the most sdk-dapp's panel offers, still passes", async () => {
+    await sent((copy) => (copy.gasPrice = GAS_PRICE * 30n), ['hash-50']);
   });
 
   it('a thousandfold price: refused, nothing sent, the nonce put back', async () => {
     await refused((copy) => (copy.gasPrice = GAS_PRICE * 1000n), /gas price/);
   });
 
-  it('just over ten times: refused', async () => {
+  it('just over thirty times: refused', async () => {
     await refused(
-      (copy) => (copy.gasPrice = GAS_PRICE * 10n + 1n),
+      (copy) => (copy.gasPrice = GAS_PRICE * 30n + 1n),
       /gas price/
     );
   });

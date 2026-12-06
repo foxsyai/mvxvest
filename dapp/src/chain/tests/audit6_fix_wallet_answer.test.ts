@@ -145,8 +145,9 @@ describe('A6-SGN-03 fix: the answer must be what was asked', () => {
 
   // Since MetaMask (mvxsafe's SNP-02 and FIN-TXB-05): the nonce may move only
   // as sdk-dapp moves it, on the transactions it was given, before the wallet
-  // sees them; the gas limit only by a guardian's 50,000; the gas price within
-  // ten times (metamask_wallet_answer_gas_nonce.test.ts).
+  // sees them; the gas limit only by a guardian's 50,000; the gas price up to
+  // what sdk-dapp's own panel offers, thirty times the minimum
+  // (metamask_wallet_answer_gas_nonce.test.ts).
   it("what a wallet or sdk-dapp may add or move is allowed: version, options, guardian, the nonce sdk-dapp set, a guardian's gas", async () => {
     mockWallet.current = {
       signTransactions: async (list: Transaction[]) => {

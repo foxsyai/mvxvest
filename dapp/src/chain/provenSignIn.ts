@@ -59,9 +59,10 @@ let underWay: { address: string; result: Promise<string> } | null = null;
  * Called when a wallet has signed in: an unproven session is ended at once and
  * the reader is told why. The unlock panel swallows what a handler throws, so
  * this logs out itself. The panel's handler and the watch on the store below
- * both call it for one sign-in, and the check runs once for them.
+ * both call it for one sign-in, and the check runs once for them. `restored`:
+ * the session was in this tab's storage when the page loaded.
  */
-export const afterSignIn = async () => {
+export const afterSignIn = async (restored = false) => {
   const { address } = getAccount();
   // No session: nothing to prove, and nothing to end, unless a refusal is
   // still on its way to the reader (the session ends before they are told).
@@ -71,7 +72,7 @@ export const afterSignIn = async () => {
   if (underWay?.address === address) {
     return underWay.result;
   }
-  const result = refuseUnproven();
+  const result = refuseUnproven(restored);
   underWay = { address, result };
   try {
     return await result;
@@ -82,11 +83,19 @@ export const afterSignIn = async () => {
   }
 };
 
-const refuseUnproven = async () => {
+const refuseUnproven = async (restored: boolean) => {
+  // Read before the session ends: the logout clears it.
+  const { tokenLogin } = getLoginInfo();
   const problem = await signInProblem();
   if (!problem) {
     return '';
   }
+  // A tab signed in before sign-in messages came holds no token at all. Its
+  // session ends like any unproven one, but its reader did nothing wrong
+  // (seventh audit, A7-TXT-03). A token that fails, or a session written to
+  // the store after the page loaded, is still refused.
+  const fromBefore =
+    restored && !tokenLogin?.loginToken && !tokenLogin?.signature;
   // The wallet is told, but the session ends whatever it answers: a logout that
   // fails or never returns would leave the unproven address signed in. A
   // provider not set yet throws rather than rejects.
@@ -100,12 +109,22 @@ const refuseUnproven = async () => {
     logoutAction();
   }
   await ToastManager.getInstance()
-    .createCustomToast({
-      toastId: 'mvxvest-sign-in-refused',
-      title: 'Sign-in refused',
-      message: `mvxvest disconnected your wallet: ${problem}. Nothing was signed or sent.`,
-      hasCloseButton: true
-    })
+    .createCustomToast(
+      fromBefore
+        ? {
+            toastId: 'mvxvest-connect-again',
+            title: 'Connect again',
+            message:
+              'Connecting now asks your wallet to sign a sign-in message for this site. Your earlier session had none, so mvxvest disconnected it. Nothing was signed or sent.',
+            hasCloseButton: true
+          }
+        : {
+            toastId: 'mvxvest-sign-in-refused',
+            title: 'Sign-in refused',
+            message: `mvxvest disconnected your wallet: ${problem}. Nothing was signed or sent.`,
+            hasCloseButton: true
+          }
+    )
     .catch(() => undefined);
   return problem;
 };
@@ -132,6 +151,6 @@ export const watchSignIn = async () => {
     }
   });
   if (seen) {
-    await afterSignIn();
+    await afterSignIn(true);
   }
 };

@@ -105,7 +105,9 @@ export const Mine = () => {
           info='The vestings whose claim key is in your wallet.'
         />
         <Notice>
-          Connect your wallet (top right) to see them. Connecting signs nothing.
+          Connect your wallet (top right) to see them. Your wallet signs a
+          sign-in message for this site, not a transaction: it cannot move
+          anything.
         </Notice>
       </div>
     );

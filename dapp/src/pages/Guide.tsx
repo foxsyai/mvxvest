@@ -317,12 +317,12 @@ const Verify = () => {
         another address in that place means it is not the real site.
       </p>
       <p className='mt-3 text-sm text-muted'>
-        MetaMask shows the whole data, under To, Method and Send. For a claim, a
-        cancel and a vesting of a token that pays the EGLD fee the data names
-        the contract in full, in the hexadecimal form above: compare all of it.
-        For an EGLD vesting the data does not hold the contract and MetaMask
-        shows it only shortened, as To: there the site&apos;s address is the
-        check that counts.
+        MetaMask shows the whole data of a claim or a cancel with one key, under
+        To, Method and Send. That data names the contract in full, in the
+        hexadecimal form above: compare all of it. For several keys at once and
+        for creating a vesting the data MetaMask shows does not hold the
+        contract. MetaMask shows it only shortened, as To: there the site&apos;s
+        address is the check that counts.
       </p>
       <p className='mt-3 text-sm text-muted'>
         A Ledger shows only the start of the data. For one key it reads

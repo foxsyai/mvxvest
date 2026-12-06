@@ -5,11 +5,15 @@
 // - MetaMask's sign-in window names the Snap's page, not mvxvest.io, so the
 //   address bar is the check there; each site names its own network's Snap
 //   page (mvxsafe's audit of 6 Nov 2026, WRD-01).
-// - MetaMask's window shows the whole data (the Snap's dialog: To, Method,
-//   Send and the data in full): for a claim, a cancel and a token's vesting the
-//   contract is there in the hexadecimal form the box shows, so the reader
-//   compares all of it. For an EGLD vesting the data does not hold the contract
-//   and MetaMask shows it shortened, as To: there the site's address counts.
+// - MetaMask's window (the Snap's dialog: To, Method, Send and Data) shows the
+//   whole data only of a claim or a cancel with one key: there the contract is
+//   in the hexadecimal form the box shows, so the reader compares all of it.
+//   For several keys and a token vesting that pays the EGLD fee (a
+//   MultiESDTNFTTransfer) the Snap shows one block per transfer, its Data only
+//   token@nonce@amount; any other vesting goes to the contract itself, so its
+//   data has no contract. In each the contract is only To, shortened: there
+//   the site's address counts (seventh audit, A7-TXT-01,
+//   audit7_TXT-01_metamask_data.test.tsx).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -79,22 +83,32 @@ describe('How it works, with MetaMask offered', () => {
     );
   });
 
-  it('tells a MetaMask reader to compare the whole contract in the data', async () => {
+  it('tells a MetaMask reader to compare the whole contract in the data for one key only', async () => {
     const text = await guideText();
-    expect(text).toMatch(/MetaMask[^.]*(whole|all of the|in full)[^.]*data/);
+    expect(text).toMatch(/MetaMask shows the whole data[^.]*with one key/);
+    expect(text).toMatch(/names the contract in full[^.]*compare all of it/);
+    expect(text).not.toMatch(/MetaMask shows the whole data(?![^.]*one key)/);
   });
 
-  it('keeps the site address as the check for an EGLD vesting in MetaMask', async () => {
+  it('keeps the site address as the check for several keys and creating a vesting in MetaMask', async () => {
     const text = await guideText();
-    expect(text).toMatch(/EGLD vesting[^.]*MetaMask|MetaMask[^.]*EGLD vesting/);
+    expect(text).toMatch(
+      /several keys[^.]*creating a vesting[^.]*MetaMask[^.]*not hold the contract/
+    );
+    expect(text).toMatch(
+      /MetaMask shows it only shortened, as To: there the site's address is the check/
+    );
   });
 });
 
 describe('The guide for beneficiaries, with MetaMask offered', () => {
-  it('names MetaMask, the Snap page and the whole data', () => {
+  it('names MetaMask, the Snap page and that MetaMask shows the contract for one key only', () => {
     const text = beneficiaryGuide();
     expect(text).toMatch(/MetaMask/);
     expect(text).toContain('snap.multiversx.com');
-    expect(text).toMatch(/MetaMask[^.]*(whole|in full)[^.]*data/);
+    expect(text).toMatch(
+      /shows the transaction's data, as MetaMask does for one key, shows the contract there in hexadecimal/
+    );
+    expect(text).not.toMatch(/MetaMask[^.]*whole[^.]*data/);
   });
 });

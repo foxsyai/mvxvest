@@ -217,3 +217,59 @@ test('no session: nothing to prove, nothing ended, nobody told', async () => {
   expect(logoutAction).not.toHaveBeenCalled();
   expect(toast).not.toHaveBeenCalled();
 });
+
+// Seventh audit, A7-TXT-03: a tab signed in before sign-in messages came holds
+// a session with no login token at all. It still ends when the page loads, but
+// its reader did nothing wrong: they are asked to connect again, not told the
+// sign-in was refused. A token whose signature fails, or a session written to
+// the store later, is still refused.
+describe('a session from before sign-in messages', () => {
+  const restoredWithout = (tokenLogin: typeof session.tokenLogin) => {
+    session.address = ADDRESS;
+    session.tokenLogin = tokenLogin;
+  };
+
+  it('restored when the page loads with no token at all: ended, and the reader asked to connect again', async () => {
+    restoredWithout(null);
+    await watchSignIn();
+    expect(session.address).toBe('');
+    expect(toast).toHaveBeenCalledTimes(1);
+    const shown = toast.mock.calls[0][0];
+    expect(shown.title).toBe('Connect again');
+    expect(shown.message).toMatch(/sign a sign-in message/);
+    expect(shown.message).toMatch(/Nothing was signed or sent\.$/);
+    expect(shown.message).not.toMatch(/refused|did not prove/);
+    expect(shown.message).not.toMatch(/[–—]|, (and|or) /);
+  });
+
+  it('control: restored with a token whose signature fails: Sign-in refused', async () => {
+    await signIn('something else');
+    await watchSignIn();
+    expect(session.address).toBe('');
+    expect(toast.mock.calls[0][0].title).toBe('Sign-in refused');
+  });
+
+  it('control: restored with a token and no signature: Sign-in refused', async () => {
+    restoredWithout({ loginToken: TOKEN, signature: '' });
+    await watchSignIn();
+    expect(session.address).toBe('');
+    expect(toast.mock.calls[0][0].title).toBe('Sign-in refused');
+  });
+
+  it('control: no token, written to the store after the page loaded: Sign-in refused', async () => {
+    await watchSignIn();
+    restoredWithout(null);
+    storeChanged();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.address).toBe('');
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0][0].title).toBe('Sign-in refused');
+  });
+
+  it("control: no token, from the panel's handler: Sign-in refused", async () => {
+    restoredWithout(null);
+    expect(await afterSignIn()).not.toBe('');
+    expect(session.address).toBe('');
+    expect(toast.mock.calls[0][0].title).toBe('Sign-in refused');
+  });
+});
