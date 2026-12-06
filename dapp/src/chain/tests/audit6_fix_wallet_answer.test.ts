@@ -143,15 +143,26 @@ describe('A6-SGN-03 fix: the answer must be what was asked', () => {
     expect(postMock).not.toHaveBeenCalled();
   });
 
-  it('what a wallet may add or move is allowed: version, options, guardian, a later nonce, gas', async () => {
-    mockWallet.current = wallet((copy, index) => {
-      copy.version = 2;
-      copy.options = 3;
-      copy.guardian = Address.newFromBech32(GUARDIAN);
-      copy.guardianSignature = Buffer.alloc(64, 9);
-      copy.nonce = 50n + BigInt(index);
-      copy.gasLimit = 15_000_000n;
-    });
+  // Since MetaMask (mvxsafe's SNP-02 and FIN-TXB-05): the nonce may move only
+  // as sdk-dapp moves it, on the transactions it was given, before the wallet
+  // sees them; the gas limit only by a guardian's 50,000; the gas price within
+  // ten times (metamask_wallet_answer_gas_nonce.test.ts).
+  it("what a wallet or sdk-dapp may add or move is allowed: version, options, guardian, the nonce sdk-dapp set, a guardian's gas", async () => {
+    mockWallet.current = {
+      signTransactions: async (list: Transaction[]) => {
+        list.forEach((transaction, index) => {
+          transaction.nonce = 50n + BigInt(index);
+        });
+        return wallet((copy) => {
+          copy.version = 2;
+          copy.options = 3;
+          copy.guardian = Address.newFromBech32(GUARDIAN);
+          copy.guardianSignature = Buffer.alloc(64, 9);
+          copy.gasLimit = 14_050_000n;
+          copy.gasPrice = copy.gasPrice * 2n;
+        }).signTransactions(list);
+      }
+    };
     const { result } = await outcome([creation(42n), creation(43n)]);
     expect(result?.hashes).toEqual(['hash-50', 'hash-51']);
     expect(postMock).toHaveBeenCalledTimes(2);

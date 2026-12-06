@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { afterSignIn } from 'chain/provenSignIn';
 import { shortAddress } from 'components/ui';
 import {
   getAccountProvider,
@@ -16,14 +17,18 @@ const iconStroke = {
   fill: 'none'
 };
 
-// Connecting proves which address you are, nothing more: every action is a
-// separate transaction your wallet shows and signs. The panel is built when the
+// Connecting proves which address you are, nothing more: the wallet signs a
+// sign-in message for this site (native auth), and every action is a separate
+// transaction your wallet shows and signs. The panel is built when the
 // button is pressed, not on every render (mvxsafe, 6 Oct 2026).
 export const ConnectButton = () => {
   const open = useCallback(() => {
     UnlockPanelManager.init({
       allowedProviders: ALLOWED_WALLETS,
-      loginHandler: () => undefined,
+      // Every sign-in is proven before the app acts as its address (SIN-01).
+      loginHandler: async () => {
+        await afterSignIn();
+      },
       onClose: async () => undefined
     }).openUnlockPanel();
   }, []);
@@ -31,7 +36,7 @@ export const ConnectButton = () => {
     <button
       type='button'
       onClick={open}
-      title='Proves which address you are, with xPortal, the browser extension, a Ledger or the web wallet. It cannot move anything by itself.'
+      title='Proves which address you are, with xPortal, the browser extension, a Ledger, the web wallet or MetaMask. Your wallet signs a sign-in message for this site, not a transaction: it cannot move anything.'
       className='shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:opacity-90'
     >
       Connect
