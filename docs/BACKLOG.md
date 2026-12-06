@@ -9,7 +9,7 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
 3. ~~**Public launch:** remove the beta password from mvxvest.io.~~ Done on 13 Oct 2026, after the big audit's dApp fixes.
 4. ~~**The contract upgrade:**~~ Version 2 is live since 14 Oct 2026, audited twice and voted by the multisig. It brought the fees (0.1% + 0.1 EGLD), C1 and RT3; see [MAINNET.md](MAINNET.md#version-2-14-october-2026).
 5. ~~**Make the repo public.**~~ Done on 14 Oct 2026 (Sebastian), before the announcement.
-6. **One or two more large adversarial audit rounds**, then the **official announcement** on FOXSY's channels. A third round covered what changed after the second, on 14 Oct 2026 ([report](reviews/2026-10-14-fable-audit-3.md)). The fourth covered the whole system again on 20 and 21 Oct 2026 ([report](reviews/2026-10-21-fable-audit-4.md)); its open items are below.
+6. **One or two more large adversarial audit rounds**, then the **official announcement** on FOXSY's channels. A third round covered what changed after the second, on 14 Oct 2026 ([report](reviews/2026-10-14-fable-audit-3.md)). The fourth covered the whole system again on 20 and 21 Oct 2026 ([report](reviews/2026-10-21-fable-audit-4.md)), the fifth on 1 Nov 2026 ([report](reviews/2026-11-01-fable-audit-5.md)) and the sixth on 5 Dec 2026 ([report](reviews/2026-12-05-fable-audit-6.md)); their open items are below. The first signed release, v0.1.0, was published on 6 Dec 2026 and both sites serve it ([RELEASING.md](RELEASING.md)). The announcement is next.
 7. ~~**New pictures for How it works**~~ Done on 14 Oct 2026 (all 22), taken with a fresh devnet-only wallet (`WALLET=erd1... node dapp/scripts/capture/guide.mjs`), so no picture shows a wallet with a history (third audit, O1). This also retakes the pictures that still show the old wording (W5). Needs Sebastian's xPortal for the four approvals.
 
 8. ~~**Agent review and CI as merge gates, on mvxvest and mvxsafe**~~ (Sebastian, 14 Oct 2026). Live on both repositories since 15 Oct 2026. Ported from foxsyai/foxleague-agent's setup:
@@ -22,6 +22,11 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
 ## From the sixth audit
 
 - **At the next contract upgrade** (A6-FND-02): `create` refuses a total of more than 100 bytes, which no single transfer can pay out ([CONTRACT_SPEC.md](CONTRACT_SPEC.md) section 5, [DECISIONS.md](DECISIONS.md) #12). Then remove the `#[ignore]` of `finding_create_refuses_a_total_no_transfer_can_pay` in `contracts/vesting/tests/audit6_funds_fnd_02.rs`; it must pass. No upgrade is made for this alone.
+- **The web server's accounts** (A6-OPS-01): the owner's change on the server. The report gives its details once it is done.
+- **The repository's website and the registries** (A6-FRK-10, A6-FRK-11): name mvxvest.io in the repository's About box; register the contract and both key collections in MultiversX's assets registry.
+- **The owners' note of the release key** (optional): the board votes the key's fingerprint on chain with `release.mjs anchor`, then the checker reads it from there ([RELEASING.md](RELEASING.md)). Until then it says "not anchored on chain yet".
+- **A moderate advisory in what ships:** `uuid` below 11.1.1 inside `@multiversx/sdk-core`. The advisory is about v3, v5 and v6 with a buffer; sdk-core calls only `v4({ random })`, so the site is not affected. It goes when a MultiversX SDK update brings a newer `uuid`.
+- **pnpm's store left in /tmp:** `release.mjs build` and the deploy gate tests install in a folder under /tmp. When /tmp is on another filesystem than the home folder, pnpm puts its store at `/tmp/.pnpm-store`, which outlives the folder they remove. Give the install a store inside the folder it removes or build on the home folder's filesystem.
 
 ## From the fifth audit
 
