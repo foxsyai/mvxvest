@@ -68,7 +68,11 @@ describe('release.mjs', () => {
     dir = tempFolder();
     // A source clone with its own origin, the tag v0.1.0 on main and a
     // release-key.pub that holds the two throwaway keys.
-    execFileSync('git', ['clone', '-q', '--bare', '--no-hardlinks', REPO, join(dir, 'origin.git')]);
+    // Without the repository's own tags: since v0.1.0 was published (6 Dec
+    // 2026) a clone of a checkout that has fetched them already held the tags
+    // this test makes, and it stopped before its first case. CI's checkout has
+    // none, so only a maintainer's run failed.
+    execFileSync('git', ['clone', '-q', '--bare', '--no-hardlinks', '--no-tags', REPO, join(dir, 'origin.git')]);
     repo = join(dir, 'src');
     execFileSync('git', ['clone', '-q', join(dir, 'origin.git'), repo]);
     git(repo, 'config', 'user.email', 'test@example.invalid');
