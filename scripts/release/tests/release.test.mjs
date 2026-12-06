@@ -76,7 +76,9 @@ describe('release.mjs', () => {
     for (const name of ['pkcs8', 'sealed', 'stranger']) keys[name] = generateKeyPairSync('ed25519');
     writeFileSync(join(repo, 'release-key.pub'), ['pkcs8', 'sealed'].map((n) => keys[n].publicKey.export({ type: 'spki', format: 'pem' })).join(''));
     git(repo, 'commit', '-q', '-am', 'the test keys');
-    git(repo, 'push', '-q', 'origin', 'HEAD:main');
+    // The branch by its full name: CI checks out a detached commit and its clone
+    // has no main to guess from.
+    git(repo, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
     git(repo, 'tag', 'v0.1.0');
     commit = git(repo, 'rev-parse', 'HEAD');
     mkdirSync(join(dir, 'keys'), { mode: 0o700 });
