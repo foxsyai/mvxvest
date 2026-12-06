@@ -10,7 +10,7 @@ Eight reviewers worked in parallel on `main` at ea6ca29, each on one area, all a
 - **FORK**, what a copy of the code or of the site can do to holders and what someone who runs their own copy needs;
 - **RED**, a red team that plays whole attacks across those areas.
 
-The rule of every round: a finding is a test that fails on the audited code; exact evidence where a test does not fit. Then Claude Opus 5.5 writes the fix and the same test passes. What could not be proven is listed as such.
+The rule of every round: a finding is a test that fails on the audited code; exact evidence where a test does not fit. Then Claude Opus 5.5 writes the fix and the same test passes. What could not be proven is listed as such. The merge gate's Claude review then read the fixes.
 
 **Bottom line:**
 - **Nobody can take funds.** No reviewer found a way to move locked value anywhere a vesting's terms and keys do not send it. Mainnet's books, read again from raw storage, match to the last unit. A clean reproducible build gives the exact code hash both networks run.
@@ -43,6 +43,8 @@ The rule of every round: a finding is a test that fails on the audited code; exa
 | A6-FRK-05 | Low | A copy served from another address never noticed. | The page says it is a copy. |
 | A6-FRK-07 | Low | The built page carried none of the server's protections. | It carries the server's content policy and refuses to run inside another site's frame. |
 | A6-FRK-09 | Low | Nothing on the site or in the runbook covered a fake "new version". | The guide: an upgrade keeps the address and the keys; the runbook has a case for look-alikes. |
+| Review of #20 | Low | Past the API's window, cancel keys were asked about from the newest vesting number, which cancel numbers run behind. Found by the merge gate's review of the fixes. | From the newest cancel key, found by a binary search. |
+| Review of #20 | Low | The scripts still offered a testnet build, which the build now refuses for want of a host. Found by the same review. | They offer devnet and mainnet. |
 
 ## Owners' tools and recoveries
 
