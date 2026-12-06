@@ -64,6 +64,25 @@ export const createdVestings = async (
 };
 
 /**
+ * The newest cancel key's nonce, 0 when none was minted. A cancel key is
+ * minted only for a cancelable vesting, so cancel nonces run behind vesting
+ * ids (review of PR #20). getVestingByCancelNonce is set at every mint and
+ * kept after a burn, so the nonces it knows are exactly 1 to the newest: a
+ * binary search up to `upTo` (the vesting count, which no cancel nonce
+ * passes) finds it in about log2(upTo) reads.
+ */
+export const newestCancelNonce = async (upTo: number): Promise<number> => {
+  let minted = 0;
+  let never = upTo + 1;
+  while (never - minted > 1) {
+    const middle = minted + Math.floor((never - minted) / 2);
+    if (await vesting.vestingByCancelNonce(middle)) minted = middle;
+    else never = middle;
+  }
+  return minted;
+};
+
+/**
  * Vestings whose cancel key `address` holds although it did not create them
  * (a key sent on to a treasury, a multisig, a new owner), newest first: each
  * cancel key held that is not one of `known` is looked up by its nonce, the
