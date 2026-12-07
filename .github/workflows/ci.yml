@@ -77,7 +77,24 @@ jobs:
       - name: Install sc-meta
         run: command -v sc-meta >/dev/null || cargo install multiversx-sc-meta --version 0.66.2 --locked
       - name: Install the Go VM scenario runner
-        run: sc-meta install mx-scenario-go
+        # One release, checked by its sha256 (since 7 Dec 2026). `sc-meta install mx-scenario-go` asked GitHub's
+        # API for the newest release with no token, so this job failed at random on the runner's rate limit, and
+        # it ran whatever release was newest. The zip comes from the release page, which is not the API: v5.1.0,
+        # the release sc-meta installed until then, with the sha256 GitHub lists for it (a download on 7 Dec 2026
+        # gave the same). It is unpacked where sc-meta put it. A newer release changes both lines, and README.md.
+        env:
+          TAG: v5.1.0
+          SHA256: 337c533d985174de61b86414fd21c8df567bcbb1d3e9989532cc8e0ed1852e48
+        run: |
+          zip="$RUNNER_TEMP/mx_scenario_go_linux_amd64.zip"
+          trap 'rm -f "$zip"' EXIT
+          curl -fsSL --retry 5 --retry-all-errors -o "$zip" \
+            "https://github.com/multiversx/mx-chain-scenario-cli-go/releases/download/$TAG/mx_scenario_go_linux_amd64.zip"
+          echo "$SHA256  $zip" | sha256sum -c --strict -
+          bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+          mkdir -p "$bin"
+          unzip -o -q "$zip" -d "$bin"
+          command -v mx-scenario-go
       - name: Format
         run: cargo fmt --all --check
       - name: Build wasm
@@ -235,7 +252,8 @@ jobs:
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for. The review workflow as
       # mvxsafe's: its runs, its clean-up and hand check, the discussion and the diff the reviewer reads. Every
-      # action pinned runs on Node.js 24. The two daily workflows open an issue when they fail.
+      # action pinned runs on Node.js 24. The two daily workflows open an issue when they fail. The Go VM
+      # scenario runner comes from one release, checked by its sha256.
       - name: The release path, the workflows, the server's policy and the runbook
         working-directory: .
         run: |
@@ -249,6 +267,7 @@ jobs:
           python3 scripts/ci/audit6_ops_A6-OPS-08_review_steering_test.py
           python3 scripts/ci/review_workflow_test.py
           python3 scripts/ci/actions_runtime_test.py
+          python3 scripts/ci/scenario_runner_install_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-09_after_tamper_test.py
           python3 scripts/ci/audit6_funds_fnd_01_recovery_proof_test.py
           python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
