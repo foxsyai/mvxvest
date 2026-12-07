@@ -3,7 +3,10 @@
 # release, with the chain from the API and the gateway (scripts/release/verify.mjs); it also reads the
 # certificates of the three names. The dependency audit runs every day in dependency-audit.yml. A red run means
 # that a site, the contract or a certificate is not what it should be or could not be read. Actions shows it the
-# day it happens and GitHub mails whoever last changed the schedule below.
+# day it happens. GitHub mails a failed scheduled run only to whoever last changed the schedule below, so the job
+# `report` also opens an issue (since 7 Dec 2026, as mvxsafe's daily audit), which reaches everyone watching the
+# repository. The checks only read; the only write permission is the report job's, to issues: that job checks
+# nothing out and runs no code from the repository.
 #
 # verify.mjs exits 1 when something differs and 2 when something could not be checked; both are red. Until the
 # first signed release is published it exits 2, "no signed release found". It reads only public pages and APIs.
@@ -15,14 +18,15 @@ on:
     - cron: '41 5 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   verify:
     name: the sites are the signed release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -37,6 +41,8 @@ jobs:
     name: the certificates are renewed
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       # Let's Encrypt renews 30 days before the end: fewer than 25 days left means the renewal on the server failed.
       - name: Every certificate has 25 days or more left
@@ -50,3 +56,33 @@ jobs:
             if (( left < 25 )); then echo "::error::$host: the certificate ends in $left days: look at certbot on the server"; late=1; fi
           done
           exit "$late"
+
+  # When a check fails, say so in an issue: a new one, or a comment on the one this job opened before and nobody
+  # has closed yet (an issue someone else opened with the same title does not count). One red check is enough.
+  # Close the issue once the watch passes again; the next failure opens a new one.
+  report:
+    name: open an issue when the watch fails
+    needs: [verify, certificates]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='The daily release watch fails'
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[]
+            | select(.pull_request == null and .user.login == "github-actions[bot]"
+                and .title == "The daily release watch fails") | .number')
+          printf -v body '%s\n\n%s' "The release watch failed on $(date -u +%Y-%m-%d): $RUN_URL" \
+            'A site, the contract or a certificate is not what it should be or could not be read. The log of the run says which: scripts/release/verify.mjs exits 1 when something differs and 2 when something could not be checked. A certificate with fewer than 25 days left means the renewal on the server failed. Close this issue once the watch passes again; the next failure opens a new one.'
+          if [[ -n "$open" ]]; then
+            gh api -X POST "repos/$GH_REPO/issues/${open%%$'\n'*}/comments" -f body="$body"
+          else
+            gh api -X POST "repos/$GH_REPO/issues" -f title="$title" -f body="$body"
+          fi

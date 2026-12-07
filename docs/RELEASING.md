@@ -245,6 +245,11 @@ token: `verify.mjs` against both sites and the chain, then the certificates of t
 [dependency-audit.yml](../.github/workflows/dependency-audit.yml). Until the first release is published
 the check exits 2 ("no signed release found") and the run is red.
 
+When either fails, it opens an issue ("The daily release watch fails" or "The daily dependency audit
+fails") or comments on the one it opened before, so everyone watching the repository sees it. GitHub mails a
+failed daily run only to whoever last changed its schedule. Close the issue once the run passes again; the
+next failure opens a new one.
+
 ## Incidents
 
 - **An emergency fix of the site is a release too:** merge, tag, build, deploy and publish as above. The
