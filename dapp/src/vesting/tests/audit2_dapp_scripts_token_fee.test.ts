@@ -85,3 +85,32 @@ describe('scripts creating vestings through the dApp client', () => {
     expect(owed).toBeGreaterThan(sum);
   });
 });
+
+// The scripts that build `create` by hand, not through the client: the check
+// above never read them. scripts/src/tester.ts paid only the total from
+// version 2 (14 Oct 2026) until 7 Dec 2026, so devnet refused its first
+// vesting after it had sent the tester's tokens (PR #28's review, Low).
+describe('scripts building create by hand', () => {
+  /** The `create` function of a script, from its signature to its end. */
+  const createOf = (text: string) => {
+    const start = text.search(/async function create\(/);
+    expect(start).toBeGreaterThan(-1);
+    return text.slice(start, text.indexOf('\n}\n', start));
+  };
+
+  it('tester.ts asks the token fee rate and pays the total plus its fee', () => {
+    const create = createOf(source('tester.ts'));
+    expect(create).toMatch(/function: "getTokenFee"/);
+    expect(create).toMatch(
+      /amount: payment\.amount \+ tokenFeeOf\(payment\.amount/
+    );
+    expect(create).toMatch(/tokenTransfers:[^\n]*\[paid[,\]]/);
+    expect(create).not.toMatch(/tokenTransfers:[^\n]*\[payment[,\]]/);
+  });
+
+  it('safe: audit5-bounce-rehearsal.ts asks the token fee rate and pays the total plus its fee', () => {
+    const create = createOf(source('audit5-bounce-rehearsal.ts'));
+    expect(create).toMatch(/query\("getTokenFee"\)/);
+    expect(create).toMatch(/amount: total \+ tokenFee \}/);
+  });
+});
