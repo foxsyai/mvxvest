@@ -17,6 +17,15 @@ import { parseAnchorNote } from '../check.js';
 import { anchorProposal, builderImageOf, configFacts } from '../release.mjs';
 import { REPO, fixtureManifest, newKey, removeFolder, siteFiles, tempFolder, writeTree } from './fixture.mjs';
 
+// The version dapp/package.json holds at the repository's HEAD, which the
+// clones below take: the tests tag and build that version, so raising it for a
+// release keeps them true. Until v0.2.0 they named 0.1.0 and the first raise
+// broke four of them.
+const VERSION = JSON.parse(execFileSync('git', ['-C', REPO, 'show', 'HEAD:dapp/package.json'], { encoding: 'utf8' })).version;
+const TAG = `v${VERSION}`;
+const [MAJOR, MINOR, PATCH] = VERSION.split('.').map(Number);
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const TOOL = join(REPO, 'scripts', 'release', 'release.mjs');
 const PASSPHRASE = 'five random words for a test';
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -66,7 +75,7 @@ describe('release.mjs', () => {
   const keys = {};
   before(() => {
     dir = tempFolder();
-    // A source clone with its own origin, the tag v0.1.0 on main and a
+    // A source clone with its own origin, the tag of its version on main and a
     // release-key.pub that holds the two throwaway keys.
     // Without the repository's own tags: since v0.1.0 was published (6 Dec
     // 2026) a clone of a checkout that has fetched them already held the tags
@@ -83,7 +92,7 @@ describe('release.mjs', () => {
     // The branch by its full name: CI checks out a detached commit and its clone
     // has no main to guess from.
     git(repo, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
-    git(repo, 'tag', 'v0.1.0');
+    git(repo, 'tag', TAG);
     commit = git(repo, 'rev-parse', 'HEAD');
     mkdirSync(join(dir, 'keys'), { mode: 0o700 });
     writeFileSync(join(dir, 'keys', 'pkcs8.pem'), keys.pkcs8.privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: PASSPHRASE }), { mode: 0o600 });
@@ -94,7 +103,7 @@ describe('release.mjs', () => {
   });
   after(() => removeFolder(dir));
 
-  const build = (...extra) => runPiped(['build', '0.1.0', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--out', join(dir, 'out'), '--first', ...extra]);
+  const build = (...extra) => runPiped(['build', VERSION, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--out', join(dir, 'out'), '--first', ...extra]);
 
   describe('build refuses before it builds', () => {
     it('to sign without the sha256 CI printed for the same commit (two builders)', () => {
@@ -118,34 +127,37 @@ describe('release.mjs', () => {
 
     it('a sealed key that the tag\'s release-key.pub does not hold, from its public half, before the build', () => {
       const r = build('--ci', '0'.repeat(64), '--key', join(dir, 'keys', 'stranger.pem'));
-      assert.match(r.out, /REFUSING: this key is not the one v0\.1\.0 holds in release-key\.pub/);
+      assert.match(r.out, new RegExp(`REFUSING: this key is not the one ${literal(TAG)} holds in release-key\\.pub`));
     });
 
     it('a version without its tag and a tag whose dapp/package.json says another version', () => {
-      const none = runPiped(['build', '0.2.0', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned']);
-      assert.match(none.out, /REFUSING: there is no tag v0\.2\.0/);
-      git(repo, 'tag', 'v0.3.0', commit);
-      const other = runPiped(['build', '0.3.0', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned']);
-      git(repo, 'tag', '-d', 'v0.3.0');
-      assert.match(other.out, /REFUSING: v0\.3\.0 holds version 0\.1\.0 in dapp\/package\.json, not 0\.3\.0/);
+      const untagged = `${MAJOR}.${MINOR + 1}.0`;
+      const none = runPiped(['build', untagged, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned']);
+      assert.match(none.out, new RegExp(`REFUSING: there is no tag ${literal(`v${untagged}`)}`));
+      const another = `${MAJOR}.${MINOR + 2}.0`;
+      git(repo, 'tag', `v${another}`, commit);
+      const other = runPiped(['build', another, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned']);
+      git(repo, 'tag', '-d', `v${another}`);
+      assert.match(other.out, new RegExp(`REFUSING: ${literal(`v${another}`)} holds version ${literal(VERSION)} in dapp/package\\.json, not ${literal(another)}`));
     });
 
     it('a tag that is not on origin/main', () => {
       git(repo, 'checkout', '-q', '--detach');
       git(repo, 'commit', '-q', '--allow-empty', '-m', 'not on main');
-      git(repo, 'tag', 'v0.1.1');
-      const r = runPiped(['build', '0.1.1', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned']);
-      git(repo, 'tag', '-d', 'v0.1.1');
+      const offMain = `${MAJOR}.${MINOR}.${PATCH + 1}`;
+      git(repo, 'tag', `v${offMain}`);
+      const r = runPiped(['build', offMain, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned']);
+      git(repo, 'tag', '-d', `v${offMain}`);
       git(repo, 'checkout', '-q', commit);
       assert.match(r.out, /is not on origin\/main/);
     });
 
     it('output inside the repository and a folder that is not empty', () => {
-      const inside = runPiped(['build', '0.1.0', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned', '--out', join(repo, 'release')]);
+      const inside = runPiped(['build', VERSION, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned', '--out', join(repo, 'release')]);
       assert.match(inside.out, /REFUSING: write the release outside the repository/);
       mkdirSync(join(dir, 'full'), { recursive: true });
       writeFileSync(join(dir, 'full', 'old.txt'), 'old\n');
-      const full = runPiped(['build', '0.1.0', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned', '--out', join(dir, 'full')]);
+      const full = runPiped(['build', VERSION, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--first', '--unsigned', '--out', join(dir, 'full')]);
       assert.match(full.out, /is not empty: a release is written once/);
     });
 
@@ -154,7 +166,7 @@ describe('release.mjs', () => {
       mkdirSync(previous, { recursive: true });
       writeFileSync(join(previous, 'release.json'), manifestBytes(fixtureManifest()));
       writeFileSync(join(previous, 'release.json.sig'), `ed25519 ${'0'.repeat(64)} ${'A'.repeat(86)}==\n`);
-      const r = runPiped(['build', '0.1.0', '--notes', join(dir, 'notes.txt'), '--repo', repo, '--previous', previous, '--unsigned']);
+      const r = runPiped(['build', VERSION, '--notes', join(dir, 'notes.txt'), '--repo', repo, '--previous', previous, '--unsigned']);
       assert.match(r.out, /REFUSING: the previous release is not valid/);
     });
   });
@@ -168,7 +180,7 @@ describe('release.mjs', () => {
     before(() => {
       folder = join(dir, 'release');
       mkdirSync(folder);
-      writeFileSync(join(folder, 'release.json'), manifestBytes(fixtureManifest({ version: '0.1.0', commit })));
+      writeFileSync(join(folder, 'release.json'), manifestBytes(fixtureManifest({ version: VERSION, commit })));
       for (const network of ['devnet', 'mainnet']) writeTree(join(folder, 'site', network), siteFiles(network, commit));
     });
 
@@ -324,9 +336,9 @@ describe('a whole build (MVXVEST_RELEASE_E2E=1)', { skip: process.env.MVXVEST_RE
       git(join(work, 'origin.git'), 'update-ref', 'refs/heads/main', git(REPO, 'rev-parse', 'HEAD'));
       const src = join(work, 'src');
       execFileSync('git', ['clone', '-q', join(work, 'origin.git'), src]);
-      git(src, 'tag', 'v0.1.0');
+      git(src, 'tag', TAG);
       writeFileSync(join(work, 'notes.txt'), 'A trial.\n');
-      const r = runPiped(['build', '0.1.0', '--notes', join(work, 'notes.txt'), '--repo', src, '--out', join(work, 'out'), '--first', '--unsigned', '--skip-tests', '--skip-audit']);
+      const r = runPiped(['build', VERSION, '--notes', join(work, 'notes.txt'), '--repo', src, '--out', join(work, 'out'), '--first', '--unsigned', '--skip-tests', '--skip-audit']);
       assert.equal(r.code, 0, r.out.slice(-3000));
       const manifest = parseManifest(readFileSync(join(work, 'out', 'release.json')));
       assert.equal(manifest.commit, git(src, 'rev-parse', 'HEAD'));
