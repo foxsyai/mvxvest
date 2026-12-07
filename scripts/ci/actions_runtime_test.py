@@ -7,6 +7,10 @@ GitHub deprecated Node.js 20 for actions and runs such an action on Node.js 24 a
 v2.2.2). Each action is pinned by full commit with its version after it (fourth audit, OPS-5); the version says
 which Node.js it runs on, as its action.yml at that commit says (`runs.using`).
 
+The checks App's token is asked for by client ID (as mvxsafe's PR #45, ported here on 7 Dec 2026):
+create-github-app-token v3 deprecates `app-id` and warned "Use 'client-id' instead" on every run of report-ci and
+claude-review. The client ID is public and sits in the repository variable CHECKS_APP_CLIENT_ID.
+
 Run: python3 scripts/ci/actions_runtime_test.py
      MVXVEST_LIVE=1 python3 scripts/ci/actions_runtime_test.py   (also reads each pinned action.yml from GitHub)
 
@@ -73,6 +77,39 @@ def split_pins(uses):
     return sorted(action for action, seen in pins.items() if len(seen) > 1)
 
 
+APP_TOKEN = "actions/create-github-app-token@"
+CLIENT_ID = "client-id: ${{ vars.CHECKS_APP_CLIENT_ID }}"
+
+
+def app_token_steps(files):
+    """Each step that runs create-github-app-token, as (file, its lines from `uses:` to the step's end, stripped).
+    The step ends at the first line indented less than its `uses:` key (the next step's `- `)."""
+    out = []
+    for file, text in files.items():
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            if not (USES.match(line) and APP_TOKEN in line):
+                continue
+            key = len(line) - len(line.lstrip(" -"))
+            step = [line.strip()]
+            for rest in lines[i + 1:]:
+                if rest.strip() and len(rest) - len(rest.lstrip(" ")) < key:
+                    break
+                step.append(rest.strip())
+            out.append((file, step))
+    return out
+
+
+def app_token_problems(steps):
+    out = []
+    for file, step in steps:
+        if CLIENT_ID not in step:
+            out.append(f"{file}: no {CLIENT_ID}")
+        if any(line.startswith("app-id:") for line in step):
+            out.append(f"{file}: app-id")
+    return out
+
+
 WORKFLOWS = {path.name: path.read_text() for path in sorted(FOLDER.glob("*.y*ml"))}
 USED = uses_in(WORKFLOWS)
 
@@ -90,6 +127,16 @@ class EveryActionRunsOnNode24(unittest.TestCase):
 
     def test_each_action_is_pinned_to_one_commit_and_one_version_control(self):
         self.assertEqual(split_pins(USED), [])
+
+
+class TheChecksAppTokenIsAskedForByClientId(unittest.TestCase):
+    def test_both_steps_that_ask_for_the_token_are_found_control(self):
+        self.assertEqual(sorted(file for file, _ in app_token_steps(WORKFLOWS)),
+                         ["claude-review.yml", "report-ci.yml"])
+
+    def test_each_passes_client_id_from_its_variable_and_no_app_id(self):
+        self.assertEqual(app_token_problems(app_token_steps(WORKFLOWS)), [],
+                         "create-github-app-token v3 deprecates app-id: use client-id from CHECKS_APP_CLIENT_ID")
 
 
 class TheChecksCatchWhatTheySay(unittest.TestCase):
@@ -125,6 +172,25 @@ class TheChecksCatchWhatTheySay(unittest.TestCase):
         files = {"x.yml": f"      - uses: actions/checkout@{self.A} # v7.0.1",
                  "y.yml": f"      - uses: actions/checkout@{self.B} # v7.0.1"}
         self.assertEqual(split_pins(uses_in(files)), ["actions/checkout"])
+
+    def test_a_token_step_with_app_id_or_without_the_client_id_variable_is_caught(self):
+        client = "          client-id: ${{ vars.CHECKS_APP_CLIENT_ID }}\n"
+        app = "          app-id: ${{ vars.CHECKS_APP_ID }}\n"
+        other = "          client-id: ${{ vars.SOMETHING_ELSE }}\n"
+        missing, has_app = f"x.yml: no {CLIENT_ID}", "x.yml: app-id"
+        for name, keys, after, problems in (
+                ("client-id", client, "", []),
+                ("app-id", app, "", [missing, has_app]),
+                ("both", client + app, "", [has_app]),
+                ("another variable", other, "", [missing]),
+                ("client-id only in the next step", "", "        with:\n" + client, [missing])):
+            for first in ("      - name: token\n        uses:", "      - uses:"):
+                text = (f"{first} {APP_TOKEN}{self.A} # v3.4.0\n        with:\n{keys}"
+                        "          private-key: ${{ secrets.KEY }}\n\n      - name: next\n        run: true\n" + after)
+                with self.subTest(name=name, first=first.strip()):
+                    steps = app_token_steps({"x.yml": text})
+                    self.assertEqual(len(steps), 1)
+                    self.assertEqual(app_token_problems(steps), problems)
 
 
 @unittest.skipUnless(os.environ.get("MVXVEST_LIVE") == "1", "set MVXVEST_LIVE=1 to read each action.yml from GitHub")
