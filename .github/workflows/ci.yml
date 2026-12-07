@@ -235,7 +235,7 @@ jobs:
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for. The review workflow as
       # mvxsafe's: its runs, its clean-up and hand check, the discussion and the diff the reviewer reads. Every
-      # action pinned runs on Node.js 24.
+      # action pinned runs on Node.js 24. The two daily workflows open an issue when they fail.
       - name: The release path, the workflows, the server's policy and the runbook
         working-directory: .
         run: |
@@ -245,6 +245,7 @@ jobs:
           python3 scripts/ci/audit6_ops_A6-OPS-02_runbook_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-03_fork_ci_status_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-04_scheduled_audit_test.py
+          python3 scripts/ci/daily_failure_issue_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-08_review_steering_test.py
           python3 scripts/ci/review_workflow_test.py
           python3 scripts/ci/actions_runtime_test.py
