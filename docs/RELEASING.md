@@ -126,9 +126,10 @@ wins: a release that only a key it does not name signed fails.
   headers from that file and the live check compares them. Back up the server's file, copy it, run
   `nginx -t` and reload ([DEPLOY.md](DEPLOY.md#the-site)).
 - **GitHub (an admin of the repository, in its settings):**
-  - Settings, Rules, Rulesets, New ruleset, New tag ruleset: name `release tags`, enforcement Active,
-    nobody in the bypass list, targets `v*` and `contract-v*` by pattern, rules "Restrict updates" and
-    "Restrict deletions". Creating a tag stays allowed.
+  - Settings, Rules, Rulesets, New ruleset, New tag ruleset: name `release tags: admins only`,
+    enforcement Active, the Repository admin role alone in the bypass list, targets `v*` and `contract-v*`
+    by pattern, rules "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force
+    pushes". Only an admin creates, moves or deletes a release tag (since 7 Dec 2026, as on mvxsafe).
   - Settings, General, Releases: turn on release immutability, so a published release's tag and files
     never change.
 

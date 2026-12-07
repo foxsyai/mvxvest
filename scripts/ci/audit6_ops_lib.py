@@ -9,6 +9,7 @@ AUDIT6_REVIEW_WORKFLOW=<file> or AUDIT6_REPORT_WORKFLOW=<file> points a test at 
 mended one, to show that the test passes once the step is fixed.
 """
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -43,7 +44,8 @@ def _step_lines(text, name):
 
 def _block(lines, key):
     """The lines under `key:` in those lines, without their indentation."""
-    at = next((i for i, line in enumerate(lines) if line.strip() in (f"{key}:", f"{key}: |")), None)
+    # A script that other steps reuse is written `run: &name |`.
+    at = next((i for i, line in enumerate(lines) if re.fullmatch(rf"{key}:( &[\w-]+)?( \|)?", line.strip())), None)
     if at is None:
         return []
     body = []

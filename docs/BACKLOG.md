@@ -17,7 +17,16 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
    - the reviewer's settings, verdict script and workspace gate come from main; it only reads and comments; a pull request that changes CI or the review is checked by hand;
    - a small GitHub App posts the `ci` and `review` results; a ruleset makes main require a pull request with one approval and both results, admins may bypass; no force push or deletion for anyone;
    - the reviewer's prompt is written for each project (the vesting contract and its money paths; the multisig and signing).
-   Sebastian sets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN_BACKUP` on both repos and installs the checks App. mvxvest first, then mvxsafe through a pull request, coordinated with its agent.
+   Sebastian sets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN_BACKUP` on both repos and installs the checks App. mvxvest first, then mvxsafe through a pull request, coordinated with its agent. Brought in line with mvxsafe's on 7 Dec 2026 (next section).
+
+## The pull request flow as mvxsafe's (7 Dec 2026)
+
+The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
+
+- ~~**The review workflow**~~ Done: Claude Fable 5.2 at high effort on the main token reviews first, then Claude Opus 5.5 at extra-high effort on the main token, then the same two on the backup token. A run starts only when the one before it provably reached no model, and the status names the run that gave the verdict. Also as in mvxsafe: what Bun and npm would load is removed from the root before the review (REV-2), the hand check covers what the review takes from main in any folder (REV-4), what people wrote is quoted in the discussion the reviewer reads (FIN-OPS-04), every file but known binary kinds is diffed as text (INSTALL-21) and a fork's pull request can be reviewed (REV-9). `scripts/ci/review_workflow_test.py` runs those steps.
+- ~~**The merge rules**~~ Changed on 7 Dec 2026 at the owner's request: `mvxvest/ci` on an up-to-date branch with no bypass for anyone ("main: tests pass on an up-to-date branch (no bypass)"); the pull request, one approval and `mvxvest/review` on an up-to-date branch, admins may bypass ("main: pull request, approval and review (admins may bypass)"). Only admins create, move or delete a release tag (`v*`, `contract-v*`).
+- ~~**The daily dependency audit**~~ Started once by hand on 7 Dec 2026: passed, no high advisory. Besides `uuid` (sixth audit, below) it reports two moderate `minimatch` advisories inside `@stencil/react-output-target`; only that package's build part uses `minimatch` and `sdk-dapp-ui` imports its runtime alone, so the site is not affected.
+- **A rehearsal with a real fork:** a pull request from an account outside the organisation, labelled `merge-check`, to see both `mvxvest/ci` and `mvxvest/review` posted, then closed unmerged. Waits for the owner, after the review workflow is on main.
 
 ## From the MetaMask change (7 Dec 2026)
 
@@ -47,7 +56,7 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
 
 - ~~**Contract version 3**~~ (SCK-1, SCK-2, SCM-1): live on mainnet since 22 Oct 2026, audited by three reviewers and rehearsed on devnet; see [MAINNET.md](MAINNET.md#version-3-22-october-2026).
 - ~~**The first stamp on mainnet**~~ (version 3 runbook, step 7): done on 22 Oct 2026, vesting #3 (MAINNET.md).
-- **Owner decisions** (the report's last section), taken by Sebastian on 21 Oct 2026: the merge rules stay as they are, merging with the admin bypass; no HSTS preload. ~~DNS for mvxvest.io~~: SPF `-all` and DMARC `p=reject` are set for mvxvest.io and mvxsafe.io (checked 2 Nov 2026). DigitalOcean's panel refuses the null MX and the server takes no mail on port 25, so that record is left out.
+- **Owner decisions** (the report's last section), taken by Sebastian on 21 Oct 2026: the merge rules stay as they are, merging with the admin bypass (since 7 Dec 2026 CI must pass for everyone, see above); no HSTS preload. ~~DNS for mvxvest.io~~: SPF `-all` and DMARC `p=reject` are set for mvxvest.io and mvxsafe.io (checked 2 Nov 2026). DigitalOcean's panel refuses the null MX and the server takes no mail on port 25, so that record is left out.
 - ~~**Require actions pinned to a full-length commit SHA**~~: turned on for the repository on 21 Oct 2026, once the CI change was on main.
 - **Renew `dapp/public/.well-known/security.txt`** before its `Expires` (1 July 2027).
 - ~~**Guide pictures** that show a vesting card or page predate the "cancelable" mark, the quoted labels and the claim keys' new names.~~ All 22 retaken with version 3 on 23 Oct 2026.
