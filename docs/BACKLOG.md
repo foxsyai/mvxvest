@@ -9,7 +9,7 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
 3. ~~**Public launch:** remove the beta password from mvxvest.io.~~ Done on 13 Oct 2026, after the big audit's dApp fixes.
 4. ~~**The contract upgrade:**~~ Version 2 is live since 14 Oct 2026, audited twice and voted by the multisig. It brought the fees (0.1% + 0.1 EGLD), C1 and RT3; see [MAINNET.md](MAINNET.md#version-2-14-october-2026).
 5. ~~**Make the repo public.**~~ Done on 14 Oct 2026 (Sebastian), before the announcement.
-6. **One or two more large adversarial audit rounds**, then the **official announcement** on FOXSY's channels. A third round covered what changed after the second, on 14 Oct 2026 ([report](reviews/2026-10-14-fable-audit-3.md)). The fourth covered the whole system again on 20 and 21 Oct 2026 ([report](reviews/2026-10-21-fable-audit-4.md)), the fifth on 1 Nov 2026 ([report](reviews/2026-11-01-fable-audit-5.md)) and the sixth on 5 Dec 2026 ([report](reviews/2026-12-05-fable-audit-6.md)); their open items are below. The first signed release, v0.1.0, was published on 6 Dec 2026 and both sites serve it ([RELEASING.md](RELEASING.md)). The announcement is next.
+6. **One or two more large adversarial audit rounds**, then the **official announcement** on FOXSY's channels. A third round covered what changed after the second, on 14 Oct 2026 ([report](reviews/2026-10-14-fable-audit-3.md)). The fourth covered the whole system again on 20 and 21 Oct 2026 ([report](reviews/2026-10-21-fable-audit-4.md)), the fifth on 1 Nov 2026 ([report](reviews/2026-11-01-fable-audit-5.md)) and the sixth on 5 Dec 2026 ([report](reviews/2026-12-05-fable-audit-6.md)); their open items are below. The first signed release, v0.1.0, was published on 6 Dec 2026. The second, v0.2.0, added signing in with MetaMask on 7 Dec 2026. Both sites serve it ([RELEASING.md](RELEASING.md)). The announcement is next.
 7. ~~**New pictures for How it works**~~ Done on 14 Oct 2026 (all 22), taken with a fresh devnet-only wallet (`WALLET=erd1... node dapp/scripts/capture/guide.mjs`), so no picture shows a wallet with a history (third audit, O1). This also retakes the pictures that still show the old wording (W5). Needs Sebastian's xPortal for the four approvals.
 
 8. ~~**Agent review and CI as merge gates, on mvxvest and mvxsafe**~~ (Sebastian, 14 Oct 2026). Live on both repositories since 15 Oct 2026. Ported from foxsyai/foxleague-agent's setup:
@@ -18,6 +18,12 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
    - a small GitHub App posts the `ci` and `review` results; a ruleset makes main require a pull request with one approval and both results, admins may bypass; no force push or deletion for anyone;
    - the reviewer's prompt is written for each project (the vesting contract and its money paths; the multisig and signing).
    Sebastian sets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN_BACKUP` on both repos and installs the checks App. mvxvest first, then mvxsafe through a pull request, coordinated with its agent.
+
+## From the MetaMask change (7 Dec 2026)
+
+- **Not tried:** MetaMask with a guarded account. The guide does not say it works. A devnet try with a guarded throwaway wallet would settle it.
+- **The key's picture in sdk-dapp's sign window:** for a Ledger and for MetaMask, sdk-dapp's own window loads the key's picture from `media.multiversx.com` (`devnet-media.multiversx.com` on devnet). The content policy's `img-src` allows neither, so the picture stays blank; the window still names the key. Allowing the host is a change to the nginx file, applied on the server like any other.
+- **`scripts/src/tester.ts` pays no token fee:** since contract version 2 the contract refuses its first vesting ("payment must equal the vested total plus the fee"). It should pay the total plus `tokenFeeOf(total, getTokenFee)`, as `dapp/src/vesting/client.ts` does. The devnet test of 7 Dec 2026 used a corrected copy. The devnet owner key has about 0.3 EGLD left, less than a run's four vestings cost.
 
 ## From the sixth audit
 
