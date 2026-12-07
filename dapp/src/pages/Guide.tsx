@@ -318,11 +318,14 @@ const Verify = () => {
       </p>
       <p className='mt-3 text-sm text-muted'>
         MetaMask shows the whole data of a claim or a cancel with one key, under
-        To, Method and Send. That data names the contract in full, in the
-        hexadecimal form above: compare all of it. For several keys at once and
-        for creating a vesting the data MetaMask shows does not hold the
-        contract. MetaMask shows it only shortened, as To: there the site&apos;s
-        address is the check that counts.
+        To, Method and Send: press more to see the end of it. That data names
+        the contract in full, in the hexadecimal form above: compare all of it.
+        For several keys at once and for creating a vesting the data MetaMask
+        shows does not hold the contract. MetaMask shows it only shortened, as
+        To: there the site&apos;s address is the check that counts.
+        MetaMask&apos;s Fee line prices all the gas at the full rate, so it
+        reads many times what the network charges: the fee mvxvest shows before
+        you sign is the one to go by.
       </p>
       <p className='mt-3 text-sm text-muted'>
         A Ledger shows only the start of the data. For one key it reads
@@ -410,11 +413,11 @@ export const Guide = () => (
         Connecting proves which address you are: your wallet signs a sign-in
         message for this site. It is not a transaction and cannot move anything.
         Every action is a transaction that your wallet asks you to approve.
-        xPortal, the browser extension, a Ledger, the web wallet and, on a
-        computer, MetaMask with the MultiversX Snap all work, guarded accounts
-        included. MetaMask&apos;s sign-in window names the Snap&apos;s page,{' '}
-        {SNAP_HOST}, not mvxvest.io: the address bar is what shows the real
-        site.
+        xPortal, the browser extension, a Ledger and the web wallet all work,
+        guarded accounts included. MetaMask with the MultiversX Snap works too,
+        on a computer. MetaMask&apos;s sign-in window names the Snap&apos;s
+        page, {SNAP_HOST}, not mvxvest.io: the address bar is what shows the
+        real site.
       </p>
       <Shot
         src='05-connect'

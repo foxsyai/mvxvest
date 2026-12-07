@@ -14,6 +14,11 @@
 //   data has no contract. In each the contract is only To, shortened: there
 //   the site's address counts (seventh audit, A7-TXT-01,
 //   audit7_TXT-01_metamask_data.test.tsx).
+// - Seen in MetaMask 13.60 with the Snap on devnet (7 Dec 2026): the Data box
+//   of one key is folded after four lines, and the end of the contract only
+//   shows after "more". Its Fee line prices all the gas at the full rate:
+//   0.0057 EGLD for a claim the network charged 0.00033 for. And MetaMask with
+//   a guarded account is untried, so the guide does not say it works.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -88,6 +93,20 @@ describe('How it works, with MetaMask offered', () => {
     expect(text).toMatch(/MetaMask shows the whole data[^.]*with one key/);
     expect(text).toMatch(/names the contract in full[^.]*compare all of it/);
     expect(text).not.toMatch(/MetaMask shows the whole data(?![^.]*one key)/);
+    expect(text).toMatch(/with one key[^.]*press more to see the end/);
+  });
+
+  it("says MetaMask's Fee line reads many times what the network charges", async () => {
+    const text = await guideText();
+    expect(text).toMatch(
+      /MetaMask's Fee line prices all the gas at the full rate[^.]*many times what the network charges/
+    );
+  });
+
+  it('does not say MetaMask works with guarded accounts, which nobody tried', async () => {
+    const text = await guideText();
+    expect(text).not.toMatch(/MetaMask[^.]*guarded accounts included/);
+    expect(text).toMatch(/guarded accounts included/);
   });
 
   it('keeps the site address as the check for several keys and creating a vesting in MetaMask', async () => {
