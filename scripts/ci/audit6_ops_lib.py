@@ -58,8 +58,11 @@ def _block(lines, key):
 
 
 def step_script(text, name):
-    """The `run: |` script of the step with this name."""
-    body = _block(_step_lines(text, name), "run")
+    """The `run: |` script of the step with this name, or its one-line `run: <command>`."""
+    lines = _step_lines(text, name)
+    body = _block(lines, "run")
+    if not body:
+        body = [line.strip()[len("run: "):] for line in lines if re.fullmatch(r"run: [^|>&].*", line.strip())][:1]
     if not body:
         raise AssertionError(f'the step "{name}" has no run script')
     return "\n".join(body) + "\n"
