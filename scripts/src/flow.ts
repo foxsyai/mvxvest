@@ -7,6 +7,7 @@
 //   pnpm tsx src/flow.ts
 
 import { Address, Token, TokenTransfer } from "@multiversx/sdk-core";
+import { tokenFeeOf } from "../../dapp/src/vesting/fees.ts";
 import { EGLD, abi, amount, api, contractAddress, createdIds, entrypoint, loadState, send, signer } from "./lib.js";
 
 const DAY = 86_400n;
@@ -64,8 +65,8 @@ function check(label: string, ok: boolean, detail = ""): void {
 
 /**
  * `create(beneficiary, total, schedule, cancelable, label)`, where `args` is
- * everything but the total: the total is the payment, and the current fee is
- * added on top (in EGLD).
+ * everything but the total: the total is the payment, plus its token fee
+ * (contract version 2 on) and the EGLD fee.
  */
 async function create(
   step: string,
@@ -75,12 +76,15 @@ async function create(
 ): Promise<bigint> {
   const [fee] = await controller.query({ contract, function: "getFee", arguments: [] });
   const feeAmount = big(fee);
+  const [bps] = await controller.query({ contract, function: "getTokenFee", arguments: [] });
+  const tokenFee = tokenFeeOf(payment.amount, Number(big(bps)));
   const isEgld = payment.token.identifier === "EGLD-000000";
+  const vested = new TokenTransfer({ token: payment.token, amount: payment.amount + tokenFee });
   const transfers = isEgld
-    ? [TokenTransfer.newFromNativeAmount(payment.amount + feeAmount)]
+    ? [TokenTransfer.newFromNativeAmount(payment.amount + tokenFee + feeAmount)]
     : feeAmount > 0n
-      ? [payment, TokenTransfer.newFromNativeAmount(feeAmount)]
-      : [payment];
+      ? [vested, TokenTransfer.newFromNativeAmount(feeAmount)]
+      : [vested];
   const tx = await controller.createTransactionForExecute(from, from.getNonceThenIncrement(), {
     contract,
     function: "create",

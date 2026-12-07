@@ -6,6 +6,7 @@
 //   pnpm tsx src/gas.ts
 
 import { Token, TokenTransfer, Transaction } from "@multiversx/sdk-core";
+import { tokenFeeOfAll } from "../../dapp/src/vesting/fees.ts";
 import { abi, amount, api, contractAddress, entrypoint, loadState, send, signer } from "./lib.js";
 
 const DAY = 86_400n;
@@ -20,6 +21,14 @@ const now = BigInt(Math.floor(Date.now() / 1000));
 const linear = { start: now, cliff: now, cliff_amount: 0n, end: now + 365n * DAY, curve: "Linear" };
 const results: Record<string, number | string> = {};
 const provider = entrypoint().createNetworkProvider();
+const big = (value: { toFixed?: () => string; toString(): string }) =>
+  BigInt(value.toFixed ? value.toFixed() : value.toString());
+// What each creation pays on top of the vested total (contract version 2 on):
+// the EGLD fee per vesting and the token fee, rounded down per vesting.
+const [feeValue] = await controller.query({ contract, function: "getFee", arguments: [] });
+const [bpsValue] = await controller.query({ contract, function: "getTokenFee", arguments: [] });
+const FEE = big(feeValue);
+const BPS = Number(big(bpsValue));
 
 /**
  * Simulates `tx` and sets its limit to 1.2 times the estimate, at most 600M,
@@ -41,8 +50,13 @@ async function storageBytes(): Promise<number> {
   return Object.entries(pairs).reduce((sum, [key, value]) => sum + key.length / 2 + value.length / 2, 0);
 }
 
-function fox(units: bigint): TokenTransfer {
-  return new TokenTransfer({ token: new Token({ identifier: TFOX }), amount: amount(units, 18) });
+/** The payment for TFOX vestings of these totals (whole TFOX): the totals plus their token fee, and the EGLD fee. */
+function paid(units: bigint[]): TokenTransfer[] {
+  const totals = units.map((unit) => amount(unit, 18));
+  const sum = totals.reduce((all, total) => all + total, 0n);
+  const fox = new TokenTransfer({ token: new Token({ identifier: TFOX }), amount: sum + tokenFeeOfAll(totals, BPS) });
+  const fees = FEE * BigInt(totals.length);
+  return fees > 0n ? [fox, TokenTransfer.newFromNativeAmount(fees)] : [fox];
 }
 
 async function batch(size: number, cancelable: boolean): Promise<number> {
@@ -51,7 +65,7 @@ async function batch(size: number, cancelable: boolean): Promise<number> {
     contract,
     function: "createBatch",
     arguments: [cancelable, "gas run", ...entries],
-    tokenTransfers: [fox(10n * BigInt(size))],
+    tokenTransfers: paid(Array.from({ length: size }, () => 10n)),
     gasLimit: MAX_GAS,
   });
   const result = await send(`createBatch ${size}${cancelable ? " cancelable" : ""}`, await fit(tx, owner));
@@ -64,7 +78,7 @@ for (const cancelable of [false, true]) {
     contract,
     function: "create",
     arguments: [holder.address, amount(10n, 18), linear, cancelable, "gas run"],
-    tokenTransfers: [fox(10n)],
+    tokenTransfers: paid([10n]),
     gasLimit: 30_000_000n,
   });
   results[`create ${cancelable ? "cancelable" : "non-cancelable"}`] = (await send(`create ${cancelable}`, await fit(tx, owner))).gasUsed ?? 0;
@@ -76,7 +90,7 @@ const tx120 = await controller.createTransactionForExecute(owner, owner.getNonce
   contract,
   function: "create",
   arguments: [holder.address, amount(120n, 18), { start: now, cliff: now, cliff_amount: 0n, end: tranches[119].time, curve: { name: "Tranches", fields: { 0: tranches } } }, true, "120 tranches"],
-  tokenTransfers: [fox(120n)],
+  tokenTransfers: paid([120n]),
   gasLimit: 100_000_000n,
 });
 results["create 120 tranches cancelable"] = (await send("create 120 tranches", await fit(tx120, owner))).gasUsed ?? 0;

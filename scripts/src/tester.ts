@@ -14,6 +14,7 @@
 // Devnet only (signer() refuses mainnet). Every step is checked on chain.
 
 import { Address, Token, TokenTransfer } from "@multiversx/sdk-core";
+import { tokenFeeOf } from "../../dapp/src/vesting/fees.ts";
 import { abi, amount, contractAddress, createdIds, entrypoint, loadState, network, send, signer } from "./lib.js";
 
 if (network() !== "devnet") throw new Error("tester.ts is for devnet only.");
@@ -39,15 +40,21 @@ const big = (value: { toFixed?: () => string; toString(): string }) =>
 const token = (identifier: string, units: bigint) =>
   new TokenTransfer({ token: new Token({ identifier }), amount: units });
 
-/** create(beneficiary, total, schedule, cancelable, label) paid by the owner. */
+/**
+ * create(beneficiary, total, schedule, cancelable, label) paid by the owner:
+ * the total plus its token fee (contract version 2 on; without it the contract
+ * refuses: "payment must equal the vested total plus the fee"), and the EGLD fee.
+ */
 async function create(step: string, args: [Address, unknown, boolean, string], payment: TokenTransfer) {
   const [fee] = await controller.query({ contract, function: "getFee", arguments: [] });
   const feeAmount = big(fee);
+  const [bps] = await controller.query({ contract, function: "getTokenFee", arguments: [] });
+  const paid = new TokenTransfer({ token: payment.token, amount: payment.amount + tokenFeeOf(payment.amount, Number(big(bps))) });
   const tx = await controller.createTransactionForExecute(owner, owner.getNonceThenIncrement(), {
     contract,
     function: "create",
     arguments: [args[0], payment.amount, ...args.slice(1)],
-    tokenTransfers: feeAmount > 0n ? [payment, TokenTransfer.newFromNativeAmount(feeAmount)] : [payment],
+    tokenTransfers: feeAmount > 0n ? [paid, TokenTransfer.newFromNativeAmount(feeAmount)] : [paid],
   });
   const result = await send(step, tx);
   const [id] = await createdIds(result.hash);
