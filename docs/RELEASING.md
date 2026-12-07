@@ -112,6 +112,9 @@ wins: a release that only a key it does not name signed fails.
   mvxsafe's scrypt-sealed form. It refuses a key in the clear before it builds anything. It asks the
   passphrase on the terminal only, after the build, three tries at most; never from an argument, a
   variable or a file. It never makes or writes a key file.
+- **Paste the signing step on its own.** What was typed or pasted before the prompt is thrown away, never
+  tried as the passphrase (since v0.2.1: on 7 Dec 2026 the lines pasted after the signing step reached the
+  prompt as passphrases). Steps pasted with it do not run: paste them again once it has signed.
 - **Off the machine that deploys, if you like.** `build --unsigned` there, copy the folder to the machine
   that holds the key and run `release.mjs sign <folder> --ci <hash>` there. `sign` checks the folder
   against `release.json` and CI's hash before it asks for the passphrase. Copy `release.json.sig` back.
