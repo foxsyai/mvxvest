@@ -21,3 +21,16 @@
   font-style: normal;
   font-display: swap;
 }
+
+/* sdk-dapp appends the MetaMask Snap's page to the body as a bare
+   <iframe id="mx-iframe-wallet">, which would be a visible, clickable
+   300 by 150 box at the foot of every page (mvxsafe's audit of 6 Nov 2026,
+   SNP-03). Hidden but kept laid out, so it still loads: not display: none. */
+#mx-iframe-wallet {
+  position: fixed;
+  width: 0;
+  height: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}

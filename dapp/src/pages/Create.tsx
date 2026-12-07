@@ -789,8 +789,9 @@ export const Create = () => {
           info='Lock a token for one or many beneficiaries. Each gets a claim key NFT; you choose the schedule and whether you can cancel.'
         />
         <Notice>
-          Connect your wallet (top right) to choose a token from it. Connecting
-          signs nothing.
+          Connect your wallet (top right) to choose a token from it. Your wallet
+          signs a sign-in message for this site, not a transaction: it cannot
+          move anything.
         </Notice>
       </div>
     );

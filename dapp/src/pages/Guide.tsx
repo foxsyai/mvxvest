@@ -1,4 +1,5 @@
 import { Address } from '@multiversx/sdk-core';
+import { fallbackNetworkConfigurations } from '@multiversx/sdk-dapp/out/constants/network.constants';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { vesting as client } from 'chain/vesting';
@@ -6,6 +7,7 @@ import { Card, ExplorerLink, Info, PageTitle } from 'components/ui';
 import {
   contractAddress,
   contractCodeHashes,
+  environment,
   GITHUB_REPO_URL,
   keyCollections,
   ownerMultisig,
@@ -247,6 +249,20 @@ const Owner = () => {
 };
 
 /**
+ * The page MetaMask's sign-in window names: the MultiversX Snap's, which
+ * sdk-dapp frames for this network (snap.multiversx.com on mainnet,
+ * devnet-snap.multiversx.com on devnet), never mvxvest.io. sdk-dapp sets it
+ * for every network (metamask_guide.test.tsx pins it per network).
+ */
+const SNAP_HOST = new URL(
+  (
+    fallbackNetworkConfigurations[
+      String(environment) as keyof typeof fallbackNetworkConfigurations
+    ] ?? fallbackNetworkConfigurations.mainnet
+  ).iframeWalletAddress!
+).host;
+
+/**
  * The identifiers to compare against: a clone of the site, or a key from a
  * look-alike collection, differs in at least one of them (red team RT8). The
  * collections and the owner's quorum and signers are the chain's (sixth
@@ -299,6 +315,17 @@ const Verify = () => {
         cannot show where they go, so the site&apos;s address is the check that
         counts. A wallet or device that shows the data shows the contract there;
         another address in that place means it is not the real site.
+      </p>
+      <p className='mt-3 text-sm text-muted'>
+        MetaMask shows the whole data of a claim or a cancel with one key, under
+        To, Method and Send: press more to see the end of it. That data names
+        the contract in full, in the hexadecimal form above: compare all of it.
+        For several keys at once and for creating a vesting the data MetaMask
+        shows does not hold the contract. MetaMask shows it only shortened, as
+        To: there the site&apos;s address is the check that counts.
+        MetaMask&apos;s Fee line prices all the gas at the full rate, so it
+        reads many times what the network charges: the fee mvxvest shows before
+        you sign is the one to go by.
       </p>
       <p className='mt-3 text-sm text-muted'>
         A Ledger shows only the start of the data. For one key it reads
@@ -383,10 +410,14 @@ export const Guide = () => (
 
     <Step n={2} title='Connect your wallet'>
       <p>
-        Connecting proves which address you are and signs nothing. Every action
-        is a transaction that your wallet asks you to approve. xPortal, the
-        browser extension, a Ledger and the web wallet all work, guarded
-        accounts included.
+        Connecting proves which address you are: your wallet signs a sign-in
+        message for this site. It is not a transaction and cannot move anything.
+        Every action is a transaction that your wallet asks you to approve.
+        xPortal, the browser extension, a Ledger and the web wallet all work,
+        guarded accounts included. MetaMask with the MultiversX Snap works too,
+        on a computer. MetaMask&apos;s sign-in window names the Snap&apos;s
+        page, {SNAP_HOST}, not mvxvest.io: the address bar is what shows the
+        real site.
       </p>
       <Shot
         src='05-connect'

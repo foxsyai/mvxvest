@@ -449,16 +449,64 @@ const sendOne = async (
 };
 
 /**
+ * A guardian may add this much gas to what was built, and no more (mvxsafe's
+ * FIN-TXB-05): the network refunds nothing above ten times the gas a call uses,
+ * so a raised limit is paid in full.
+ */
+export const GUARDIAN_GAS = 50_000n;
+
+/**
+ * The highest gas price sdk-dapp's own sign panel (a Ledger's, MetaMask's) can
+ * offer: thirty times the minimum. A thousandfold price turned a signature's
+ * 0.0001 EGLD into about 0.1 EGLD in mvxsafe's audit of the MetaMask change
+ * (SNP-01), so a wallet's answer above what the panel offers is refused. The
+ * panel prices Fast and Faster from the network's gas station through
+ * sdk-dapp-utils' recommendGasPrice, whose only ceiling is MAX_GAS_PRICE =
+ * MIN_GAS_PRICE * 30, a fixed 1,000,000,000 * 30: the network's minimum, not
+ * the price built. On a busy network the panel's Fast for a claim is about
+ * sixteen times the minimum, so the old ceiling of ten times the price built
+ * refused the reader's own choice (seventh audit, A7-GAS-01).
+ */
+export const MAX_OFFERED_GAS_PRICE = 30n * 1_000_000_000n;
+
+/**
+ * The most a wallet may hand back for a transaction built at `built`: what the
+ * panel can offer. Its Fast and Faster are never below a twentieth and a tenth
+ * more than what was built, which passes the cap above only for a price built
+ * over 27 times the minimum; every transaction here is built at the minimum
+ * (sdk-core's default).
+ */
+const gasPriceCeiling = (built: bigint) => {
+  const tenthMore = built + built / 10n;
+  return tenthMore > MAX_OFFERED_GAS_PRICE ? tenthMore : MAX_OFFERED_GAS_PRICE;
+};
+
+/** What was built, read before the wallet signs; the nonces, after sdk-dapp set them. */
+interface Built {
+  gasLimits: bigint[];
+  gasPrices: bigint[];
+  nonces: bigint[];
+}
+
+/**
  * What the wallet's answer changed in what was asked, in words; null when
  * nothing. A wallet signs: it adds the signature, may set the version and
- * options a Ledger signs with and the guardian with its signature; sdk-dapp
- * may move a nonce before it asks (review3_send). Who sends, to whom, how
- * much, what it does and on which chain it may not change, nor how many
- * there are or their order: an answer that is not the wallet's could
+ * options a Ledger signs with and the guardian with its signature. Who sends,
+ * to whom, how much, what it does and on which chain it may not change, nor
+ * how many there are or their order: an answer that is not the wallet's could
  * otherwise be posted and reported as what was reviewed (sixth audit,
- * A6-SGN-03).
+ * A6-SGN-03). Nor the nonce sdk-dapp set before the wallet saw it: one moved
+ * ahead waits in the pool and runs later, when the gap fills (mvxsafe's
+ * SNP-02). The gas limit may go up by a guardian's GUARDIAN_GAS and never down
+ * (a transaction with less runs out); the gas price may go up to what
+ * sdk-dapp's panel can offer (gasPriceCeiling). MetaMask's answer comes
+ * through the Snap's page, another site's, which made these worth pinning.
  */
-const answerProblem = (asked: Transaction[], answer: unknown[]) => {
+const answerProblem = (
+  asked: Transaction[],
+  answer: unknown[],
+  built: Built
+) => {
   if (answer.length !== asked.length)
     return `${answer.length} transaction${answer.length === 1 ? '' : 's'} where ${asked.length} ${asked.length === 1 ? 'was' : 'were'} asked`;
   for (const [index, mine] of asked.entries()) {
@@ -467,25 +515,37 @@ const answerProblem = (asked: Transaction[], answer: unknown[]) => {
     const theirs = answer[index] as Transaction;
     let changed: string | null;
     try {
+      const other = (what: string) =>
+        `${which} with ${what} than the one shown`;
+      const gasLimit = BigInt(theirs.gasLimit);
       changed =
         theirs.sender.toBech32() !== mine.sender.toBech32()
-          ? 'another sender'
+          ? other('another sender')
           : theirs.receiver.toBech32() !== mine.receiver.toBech32()
-            ? 'another receiver'
+            ? other('another receiver')
             : BigInt(theirs.value) !== mine.value
-              ? 'another amount'
+              ? other('another amount')
               : Buffer.compare(
                     Buffer.from(theirs.data),
                     Buffer.from(mine.data)
                   ) !== 0
-                ? 'other data'
+                ? other('other data')
                 : String(theirs.chainID) !== String(mine.chainID)
-                  ? 'another chain'
-                  : null;
+                  ? other('another chain')
+                  : BigInt(theirs.nonce) !== built.nonces[index]
+                    ? `${which} at another nonce than the one asked`
+                    : gasLimit < built.gasLimits[index]
+                      ? `${which} with a lower gas limit than the one built`
+                      : gasLimit > built.gasLimits[index] + GUARDIAN_GAS
+                        ? `${which} with a gas limit raised by more than a guardian's ${GUARDIAN_GAS.toLocaleString('en-US')}`
+                        : BigInt(theirs.gasPrice) >
+                            gasPriceCeiling(built.gasPrices[index])
+                          ? `${which} with a gas price above the highest a wallet offers`
+                          : null;
     } catch {
       return `${which} in a form that cannot be read`;
     }
-    if (changed) return `${which} with ${changed} than the one shown`;
+    if (changed) return changed;
   }
   return null;
 };
@@ -505,13 +565,22 @@ export const send = async (
 ): Promise<Sent> => {
   const provider = getAccountProvider();
   const manager = TransactionManager.getInstance();
+  const gasLimits = transactions.map(({ gasLimit }) => BigInt(gasLimit));
+  const gasPrices = transactions.map(({ gasPrice }) => BigInt(gasPrice));
   const signed = (await provider.signTransactions(transactions)) ?? [];
+  // sdk-dapp set the nonces on these before the wallet saw them
+  // (computeNonces): they are the ones the wallet was asked to sign.
+  const nonces = transactions.map(({ nonce }) => BigInt(nonce));
   // sdk-dapp hands back an empty list when a guarded account's web wallet
   // could not co-sign: nothing was signed, so nothing can have been sent
   // (main audit D3).
   if (signed.length === 0)
     throw new Error('the wallet returned no signed transaction');
-  const changed = answerProblem(transactions, signed);
+  const changed = answerProblem(transactions, signed, {
+    gasLimits,
+    gasPrices,
+    nonces
+  });
   if (changed) {
     // sdk-dapp moved its stored nonce forward when the wallet signed; none
     // of them was sent.
