@@ -23,7 +23,7 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
 
 - **Not tried:** MetaMask with a guarded account. The guide does not say it works. A devnet try with a guarded throwaway wallet would settle it.
 - **The key's picture in sdk-dapp's sign window:** for a Ledger and for MetaMask, sdk-dapp's own window loads the key's picture from `media.multiversx.com` (`devnet-media.multiversx.com` on devnet). The content policy's `img-src` allows neither, so the picture stays blank; the window still names the key. Allowing the host is a change to the nginx file, applied on the server like any other.
-- **`scripts/src/tester.ts` pays no token fee:** since contract version 2 the contract refuses its first vesting ("payment must equal the vested total plus the fee"). It should pay the total plus `tokenFeeOf(total, getTokenFee)`, as `dapp/src/vesting/client.ts` does. The devnet test of 7 Dec 2026 used a corrected copy. The devnet owner key has about 0.3 EGLD left, less than a run's four vestings cost.
+- ~~**`scripts/src/tester.ts` pays no token fee.**~~ Fixed on 7 Dec 2026: it pays the total plus `tokenFeeOf(total, getTokenFee)`, as `dapp/src/vesting/client.ts` does. A devnet run (vestings 758 to 761) passed every step.
 
 ## From the sixth audit
 
