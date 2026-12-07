@@ -9,7 +9,7 @@
 // reads the limits and the EGLD fee, but not the token fee, and calls
 // createBatch without it. scripts/src/v2-batches.ts does it right.
 
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { VestingClient } from '../client';
 import { tokenFeeOfAll } from '../fees';
@@ -86,11 +86,19 @@ describe('scripts creating vestings through the dApp client', () => {
   });
 });
 
-// The scripts that build `create` by hand, not through the client: the check
-// above never read them. scripts/src/tester.ts paid only the total from
-// version 2 (14 Oct 2026) until 7 Dec 2026, so devnet refused its first
-// vesting after it had sent the tester's tokens (PR #28's review, Low).
+// The scripts that build `create` or `createBatch` by hand, not through the
+// client: the check above never read them. scripts/src/tester.ts paid only
+// the total from version 2 (14 Oct 2026) until 7 Dec 2026, so devnet refused
+// its first vesting after it had sent the tester's tokens; flow.ts paid no
+// token fee and gas.ts neither fee (PR #28's review, two Lows).
 describe('scripts building create by hand', () => {
+  const handBuilt = readdirSync(scripts).filter(
+    (name) =>
+      name.endsWith('.ts') &&
+      !name.endsWith('.test.ts') &&
+      /function: "create(Batch)?"/.test(source(name))
+  );
+
   /** The `create` function of a script, from its signature to its end. */
   const createOf = (text: string) => {
     const start = text.search(/async function create\(/);
@@ -98,9 +106,30 @@ describe('scripts building create by hand', () => {
     return text.slice(start, text.indexOf('\n}\n', start));
   };
 
-  it('tester.ts asks the token fee rate and pays the total plus its fee', () => {
+  it('finds the scripts that send create or createBatch themselves', () => {
+    expect(handBuilt).toEqual(
+      expect.arrayContaining([
+        'audit5-bounce-rehearsal.ts',
+        'flow.ts',
+        'gas.ts',
+        'tester.ts'
+      ])
+    );
+  });
+
+  it('every one of them reads the token fee rate and adds the fee', () => {
+    for (const name of handBuilt) {
+      const text = source(name);
+      expect([name, /"getTokenFee"/.test(text)]).toEqual([name, true]);
+      expect([
+        name,
+        /tokenFeeOf(All)?\(|\* big\(bps\)\) \/ 10_000n/.test(text)
+      ]).toEqual([name, true]);
+    }
+  });
+
+  it('tester.ts pays the total plus its fee', () => {
     const create = createOf(source('tester.ts'));
-    expect(create).toMatch(/function: "getTokenFee"/);
     expect(create).toMatch(
       /amount: payment\.amount \+ tokenFeeOf\(payment\.amount/
     );
@@ -108,7 +137,29 @@ describe('scripts building create by hand', () => {
     expect(create).not.toMatch(/tokenTransfers:[^\n]*\[payment[,\]]/);
   });
 
-  it('safe: audit5-bounce-rehearsal.ts asks the token fee rate and pays the total plus its fee', () => {
+  it('flow.ts pays the total plus its fee, for EGLD and for a token', () => {
+    const create = createOf(source('flow.ts'));
+    expect(create).toMatch(
+      /newFromNativeAmount\(payment\.amount \+ tokenFee \+ feeAmount\)/
+    );
+    expect(create).toMatch(/amount: payment\.amount \+ tokenFee \}/);
+    expect(create).not.toMatch(/\[payment[,\]]/);
+  });
+
+  it('gas.ts pays every creation through paid(), which adds both fees', () => {
+    const text = source('gas.ts');
+    expect(text).toMatch(/amount: sum \+ tokenFeeOfAll\(totals, BPS\)/);
+    expect(text).toMatch(/const fees = FEE \* BigInt\(totals\.length\)/);
+    const transfers = [
+      ...text.matchAll(
+        /function: "create(Batch)?",[^]*?tokenTransfers: ([^\n]*)/g
+      )
+    ].map((match) => match[2]);
+    expect(transfers).toHaveLength(3);
+    for (const sent of transfers) expect(sent).toMatch(/^paid\(/);
+  });
+
+  it('safe: audit5-bounce-rehearsal.ts pays the total plus its fee', () => {
     const create = createOf(source('audit5-bounce-rehearsal.ts'));
     expect(create).toMatch(/query\("getTokenFee"\)/);
     expect(create).toMatch(/amount: total \+ tokenFee \}/);
