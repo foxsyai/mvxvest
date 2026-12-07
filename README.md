@@ -201,3 +201,5 @@ needs. A security hole is reported privately, never in an issue: [SECURITY.md](S
 
 GPL-3.0-only, the licence of the MultiversX framework the contract compiles in:
 [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Rehearsal: a pull request from a fork, to be closed unmerged.
