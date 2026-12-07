@@ -51,6 +51,7 @@ body:
         - MultiversX Wallet extension
         - Web Wallet
         - Ledger
+        - MetaMask
         - Not connected
         - Other
     validations:
