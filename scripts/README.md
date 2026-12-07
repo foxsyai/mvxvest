@@ -1,8 +1,9 @@
 # Scripts
 
 Deploy and interaction scripts for the vesting contract, in TypeScript with
-`@multiversx/sdk-core` 15 (the version `sdk-dapp` 5.7 accepts, so the dApp can
-reuse this code).
+`@multiversx/sdk-core` 16. The dApp stays on 15 until `sdk-dapp` accepts 16;
+the devnet helpers that import its modules run them on the scripts' 16, and
+`src/sdk_core_16.test.ts` proves both build and sign what 15 did.
 
 ```sh
 cd scripts

@@ -9,8 +9,13 @@
 // integrity and holds no uuid, and the installed copy is 16.1.0. The controls passed on 15.4.1 and must pass on
 // 16.1.0: the values below were computed on 15.4.1 with this file (MVXVEST_SDK_PRINT=<file> writes them there
 // instead of checking). They build what the scripts build, the way they build it: the vesting contract's calls through its
-// ABI (create with each curve, claim, cancel, every owner call innerCall() encodes for a proposal), a deploy and
-// an upgrade, transfers and a token issue, each signed by a key made here from a phrase; and a PEM file loaded.
+// ABI (create with each curve, createBatch, claim, cancel, every owner call innerCall() encodes for a proposal and
+// setKeyDisplay with no tags as setup.ts and mainnet.ts send it), the same calls through the dApp's VestingClient
+// (which the devnet helpers import, and which runs here on the scripts' sdk-core), a deploy and an upgrade,
+// transfers and a token issue, and the transactions mainnet.ts and multisig.ts build by hand (a change of owner, a
+// sweep, a proposal from a guarded account), each signed by a key made here from a phrase; and a PEM file loaded.
+// SDK-2 is what 16 adds: it refuses a key file whose label or embedded public key names another account, which
+// 15.4.1 loaded as the key it holds.
 //
 //   cd scripts && node --import tsx --test src/sdk_core_16.test.ts
 
@@ -34,6 +39,8 @@ import {
   UserPem,
   UserSecretKey,
 } from "@multiversx/sdk-core";
+import { EGLD, VestingClient, type NewVesting } from "../../dapp/src/vesting/client.ts";
+import type { Curve } from "../../dapp/src/vesting/schedule.ts";
 
 const SCRIPTS = fileURLToPath(new URL("..", import.meta.url));
 const ROOT = join(SCRIPTS, "..");
@@ -50,7 +57,8 @@ test("SDK-1: the scripts pin sdk-core 16.1.0, from the registry with its integri
   const lock = readFileSync(join(SCRIPTS, "pnpm-lock.yaml"), "utf8");
   const entry = lock.match(new RegExp(`\\n  '@multiversx/sdk-core@${VERSION.replace(/\./g, "\\.")}':\\n    resolution: \\{integrity: (sha512-[A-Za-z0-9+/=]+)\\}`));
   assert.ok(entry, `the lockfile resolves @multiversx/sdk-core@${VERSION} with an integrity`);
-  assert.doesNotMatch(lock, /\n  '@multiversx\/sdk-core@15\./, "no second sdk-core");
+  const cores = [...lock.matchAll(/\n  '@multiversx\/sdk-core@([^'(]+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(cores)], [VERSION], "no second sdk-core");
   assert.doesNotMatch(lock, /\n  uuid@/, "uuid is gone");
   const resolutions = lock.match(/^ +resolution: .*$/gm) ?? [];
   assert.ok(resolutions.length > 10);
@@ -119,10 +127,64 @@ async function compute(): Promise<Record<string, string>> {
     ["recoverBouncedKey", [42n, "Claim", holder.address]], ["recoverSurplus", ["TFOX-a1b2c3", holder.address, 10n ** 18n]],
     ["recoverSurplus", ["TFOX-a1b2c3", holder.address]], ["issueClaimKey", ["VestingClaimKey", "VESTKEY"]],
   ];
+  // setup.ts and mainnet.ts set the keys' display with no tags.
+  calls.push(["setKeyDisplay", ["Claim", "", "https://mvxvest.io/nft/claim-key-2.png", "https://mvxvest.io/nft/claim-key-2.svg"]]);
   for (const [i, [fn, args]] of calls.entries()) {
     const tx = await factory.createTransactionForExecute(owner.address, { contract, function: fn, arguments: args, gasLimit: 1n });
     out[`call ${i + 1}, ${fn}: data`] = Buffer.from(tx.data).toString();
   }
+
+  // createBatch as gas.ts builds it: each entry an [address, total, schedule] list.
+  const tranches = { name: "Tranches", fields: { 0: [{ time: 1_765_000_000n, amount: 4n * 10n ** 20n }, { time: 1_796_536_000n, amount: 6n * 10n ** 20n }] } };
+  signed("createBatch", await controller.createTransactionForExecute(owner, 21n, {
+    contract, function: "createBatch",
+    arguments: [true, "batch", [holder.address, 10n ** 21n, schedule("Linear")], [owner.address, 2n * 10n ** 21n, schedule({ name: "Stepped", fields: { interval: 86_400n } })], [holder.address, 10n ** 21n, schedule(tranches)]],
+    tokenTransfers: [new TokenTransfer({ token: tfox, amount: 4n * 10n ** 21n + 4n * 10n ** 18n }), TokenTransfer.newFromNativeAmount(3n * 10n ** 17n)],
+    gasLimit: 60_000_000n,
+  }));
+
+  // The dApp's VestingClient, as csv120.ts, v2-batches.ts and fund-demo.ts use it: it returns the transaction
+  // unsigned; the nonce and signature are set here as the helpers do.
+  const client = new VestingClient(contract.toBech32(), devnet.createNetworkProvider(), "D");
+  const plan = (curve: Curve, total = 10n ** 21n): NewVesting => ({
+    beneficiary: holder.address.toBech32(), total,
+    schedule: { start: 1_765_000_000, cliff: 1_765_086_400, cliffAmount: 5n * 10n ** 17n, end: 1_796_536_000, curve },
+  });
+  const sign = async (name: string, account: Account, nonce: bigint, tx: Transaction) => {
+    tx.nonce = nonce;
+    tx.signature = await account.signTransaction(tx);
+    signed(name, tx);
+  };
+  const me = owner.address.toBech32();
+  await sign("dApp create, linear", owner, 22n, await client.create(me, "TFOX-a1b2c3", plan({ kind: "linear" }), true, "dApp", 10n ** 17n, 50));
+  await sign("dApp create, stepped", owner, 23n, await client.create(me, "TFOX-a1b2c3", plan({ kind: "stepped", interval: 3_600 }), false, "dApp", 10n ** 17n, 50));
+  await sign("dApp create, tranches", owner, 24n, await client.create(me, "TFOX-a1b2c3", plan({ kind: "tranches", tranches: [{ time: 1_765_000_000, amount: 4n * 10n ** 20n }, { time: 1_796_536_000, amount: 6n * 10n ** 20n }] }), true, "dApp", 0n, 0));
+  await sign("dApp create, egld", owner, 25n, await client.create(me, EGLD, plan({ kind: "linear" }, 10n ** 18n), false, "egld", 10n ** 17n, 50));
+  await sign("dApp createBatch", owner, 26n, await client.createBatch(me, "TFOX-a1b2c3", [plan({ kind: "linear" }), plan({ kind: "stepped", interval: 86_400 }, 2n * 10n ** 21n), plan({ kind: "linear" }, 3n * 10n ** 20n)], true, "csv", 10n ** 17n, 50));
+  await sign("dApp claim", holder, 4n, await client.claim(holder.address.toBech32(), "VESTKEY-f56bea", [5, 6, 452]));
+  await sign("dApp cancel", owner, 27n, await client.cancel(me, "VESTCANCEL-ae94f5", [5]));
+
+  // Built by hand, as mainnet.ts hands the contract over and sweeps the deployer, and as multisig.ts proposes
+  // from an account with a guardian (the transaction a board member signs).
+  const changeOwner = new Transaction({
+    sender: owner.address, receiver: contract, value: 0n, gasLimit: 0n, chainID: "1", nonce: 30n,
+    data: new TextEncoder().encode(`ChangeOwnerAddress@${holder.address.toHex()}`),
+  });
+  changeOwner.gasLimit = (6_000_000n * 12n) / 10n;
+  changeOwner.signature = await owner.signTransaction(changeOwner);
+  signed("hand-built, change owner", changeOwner);
+  const sweep = new Transaction({ sender: owner.address, receiver: holder.address, value: 123n * 10n ** 16n, gasLimit: 50_000n, chainID: "1", nonce: 31n });
+  sweep.signature = await owner.signTransaction(sweep);
+  signed("hand-built, sweep", sweep);
+  const proposal = new Transaction({
+    sender: owner.address, receiver: contract, value: 0n, gasLimit: 0n, chainID: "D",
+    data: new TextEncoder().encode(`proposeAsyncCall@${contract.toHex()}@@${Buffer.from("pauseCreation").toString("hex")}`),
+  });
+  proposal.nonce = 32n;
+  computer.applyGuardian(proposal, holder.address);
+  proposal.gasLimit = 20_000_000n;
+  proposal.signature = await owner.signTransaction(proposal);
+  signed("hand-built, guarded proposal", proposal);
 
   // A PEM file as the wallets write it, loaded the way signer() loads one.
   const dir = mkdtempSync(join(tmpdir(), "mvxvest-sdk-"));
@@ -136,7 +198,7 @@ async function compute(): Promise<Record<string, string>> {
   return out;
 }
 
-// Computed on sdk-core 15.4.1 at main 20edb29 (7 Dec 2026).
+// Computed on sdk-core 15.4.1 at main 1deb471 (7 Dec 2026).
 const EXPECTED: Record<string, string> = {
   "create, linear: bytes": "be70845bf874f6bfab79224c2a5b609d32f74b8ce9638cffd1d59f7cc9f8051d",
   "create, linear: signature": "b04613ead836c32cd4a60faf33b0fb947829112373a6dfc65c7c4bde502c6432a36a494f8dc7dd772fc445e6b1b512d3dc33d53062326f0b116c4aee9dfe2e0a",
@@ -203,14 +265,87 @@ const EXPECTED: Record<string, string> = {
   "call 11, recoverSurplus: data": "recoverSurplus@54464f582d613162326333@bce764f6cedc3c7101e4f7c0a114af1d1291dfd688697735f6bf653b2a406c03@0de0b6b3a7640000",
   "call 12, recoverSurplus: data": "recoverSurplus@54464f582d613162326333@bce764f6cedc3c7101e4f7c0a114af1d1291dfd688697735f6bf653b2a406c03",
   "call 13, issueClaimKey: data": "issueClaimKey@56657374696e67436c61696d4b6579@564553544b4559",
+  "call 14, setKeyDisplay: data": "setKeyDisplay@@@68747470733a2f2f6d7678766573742e696f2f6e66742f636c61696d2d6b65792d322e706e67@68747470733a2f2f6d7678766573742e696f2f6e66742f636c61696d2d6b65792d322e737667",
+  "createBatch: bytes": "286f478eee48a98f6aa018030f52efb16436e6b8138e162fbdae0fe2dea34662",
+  "createBatch: signature": "96843131ec5b195e74a6d71a4ce4c99e8e853cc02e1f504810fa1579795c47b4d9c817b481e72032167beda385bae5c6df045f5207e81e1aa80606e4069b4608",
+  "createBatch: hash": "138bd8adda39fbb07f6441f034cf4f38058e586c4c8dfb2e5d3152831122530d",
+  "createBatch: json": "6a67f83c6a24d9ca36a368488c35f2be6a576d69aaab7083c7e258581bb87c34",
+  "dApp create, linear: bytes": "a4388848ef832ae70143844547cabca4623c1217efe199bcc4a658300408a4bc",
+  "dApp create, linear: signature": "d83910d49f1b424b75c68ba4dcac6b68213c009998024531764139362657a7071d4521c39ca0d46a79d089fa6a9ab4ed944a79dff6936a66b2685a6fd215a40b",
+  "dApp create, linear: hash": "2b1314c508d81bb7b09a3b19edd1423146d9e3213bd6714b5facd5ead9de7a73",
+  "dApp create, linear: json": "e8e4c2657fa6a7717a4a4be46ddaec7404cc7cf6e0d23a9e620f715f7306bcdd",
+  "dApp create, stepped: bytes": "f0e4ffafdf12b260fffbd5d3251be05b81690e392f2022f17004e1f1b5fa7a4f",
+  "dApp create, stepped: signature": "2657386a6c1e8edc474a15952476e37e9649b5f229081c6ed84b0f55b3d3e4925467cfe9f2f2e7076cb0f6c272af570ea29ed8296bc867836fb5d562c77c820a",
+  "dApp create, stepped: hash": "1ab5843a21f0f53337c31c22aa674e0e8d34585ac447ec74676fc9a85e03f02d",
+  "dApp create, stepped: json": "4a5cb05c14ef0e33ebdf5204523888324779e38be1db35877c537939c80b9ef1",
+  "dApp create, tranches: bytes": "29802e64298fc396156654b5bce1f45f7fff70936cfbdd304582d2713fee03c3",
+  "dApp create, tranches: signature": "6996ac648de5ec34e9e4677a2d729370a9dfc06e0b95214abcd610b6cdf0319d0d36af29ec27176ac70006da978e0b6daa498bc3be2954ccae104ea7ced4d303",
+  "dApp create, tranches: hash": "a61ebe3b7ade594a69aff0c7b18664589cc20ba2505d25aadeed0dcec36e6486",
+  "dApp create, tranches: json": "0f74f70f4f42d052ef6aebc2fb69f8df1d64a0fe1ec09ea00ea638545227886b",
+  "dApp create, egld: bytes": "8db10b60cfe629cc84182541a65632f50695062248dc2461ce2df920f021e73b",
+  "dApp create, egld: signature": "7eda009f3a5932cf10b7207fa0bfa0a563b606fe621a9d61d3931e14ca8bf94e8e7b601531495aaeddf6c89d038e91b40cd49c6caa290eafdab2e93a7c673003",
+  "dApp create, egld: hash": "f2b1639995f4d71a1de7d912a4368e2b8bc7b0b4ab550dc2a5bea4081a4f3a52",
+  "dApp create, egld: json": "4f1e1bec8ff3b2bbc89d5e6320999c98992bca4aa245244ce70b895b1012ef0c",
+  "dApp createBatch: bytes": "3c8f24f436396c4bc104ab760d594745b2fd73a8a0722c4eff49598b01b592d1",
+  "dApp createBatch: signature": "aec7be60fe773d0446375fa99db59b12d348101656dad49fb977e41da25e2fa89d1f6bb4a61fb93a30af5ab0dace1209ca0dd483835cb91edb39ddf9228b6204",
+  "dApp createBatch: hash": "a27aca87734642c4fa6dd86f860498fab4856e0d2c2b4b7bacf2b0c277e46044",
+  "dApp createBatch: json": "ab2ae6aaf01f7a9847cf8edec05a493049df2549efbc4897d4fe9b6a3dd57647",
+  "dApp claim: bytes": "048418bf232553da1ee4716779a86326ee35054a7cc16ada377e3471257aff60",
+  "dApp claim: signature": "6a74878ea516c00168b467b59e60aaeb523887299aeff3ba272290789d6c4864dc9a3a4445c5930c06170205a34fc53e1e548afe14df81b4fa48557cdc330b0a",
+  "dApp claim: hash": "98ae6db027d423ffd5ba67694482fb89892295db45d0cebb7c43879c7235880d",
+  "dApp claim: json": "7ab0ae6ecdf62a0788c479444591d807dfa834e3322d1770430b7cadfe2f471b",
+  "dApp cancel: bytes": "80b673ed6be3f53397607d78b8b93484353cb3eefa6ff0d7c22c4b9873fc236c",
+  "dApp cancel: signature": "9c10abed7b06459ea3fd04651037c463ef62218c0d99b2493e067868737561ea9b4abca6bc5fe8f0d733db1fdaab220f9d92fda075d8a14b177bf4fb0165980c",
+  "dApp cancel: hash": "c1449862aa06364146aa2b64e7cde3f03389d563300af8381e24e049ac63af78",
+  "dApp cancel: json": "f82dd93c70a79bbb174cc43523d15837c84ef2444ec82b62aa474a90bf3141c2",
+  "hand-built, change owner: bytes": "843649456cbce5909fb6e0ee0fc9fc4099f93c0f2d89d0282fcb41b8574ffb6c",
+  "hand-built, change owner: signature": "f07a7367d7f2ec6e5e01fdd3fe559e3aa5b0b0711ab0536976d85c9e852292a0faece143ab25dc18fbd953ce29f527f6982eb6e120c13ea65246a7b2b88d8a07",
+  "hand-built, change owner: hash": "cf5d0a8b3aa65f9891f7f35f7fa1e3695e6fd0d5ac9b83b6c889fa867cf7ea42",
+  "hand-built, change owner: json": "618401fd48b55637e28c3e71cac994075d8a11660d97e5dc03199cc7d08badd6",
+  "hand-built, sweep: bytes": "1ef87303295de472b6501b4a25a7238512676a43aa749163e58cf2118145760b",
+  "hand-built, sweep: signature": "4e83169cc992f029f89a89bd266115187c1067e6b274bbbe255effe9b072df33a711f6680ca457a443481a24e29d54e5b8a2f1437062102f018238cfb819370f",
+  "hand-built, sweep: hash": "12104e98205959f07974a98a9e2bb1fea4c612ab1f722fbf44c6bd94d19f7c67",
+  "hand-built, sweep: json": "a6ce901232dfe3faa16bd87f9f92a25f6bbaa1894edf6e9e15e2e0a075eec248",
+  "hand-built, guarded proposal: bytes": "901e0c3dbbc416d96c09c9070cdbdcafb7a8c7e270ddee7ed07d90a8fc57dc14",
+  "hand-built, guarded proposal: signature": "8299aa183506ece56d436594516630aa66f9ca650f38583ff414f271b275941df3100a4ac24c86046296b86257b9828d177ca07e8d3faa63696e12111578b40e",
+  "hand-built, guarded proposal: hash": "623a6dd8bbeba4d01b5c6f0b74065652a86140b63ee01bce496d44db5ad2a16d",
+  "hand-built, guarded proposal: json": "477502fe5b1f81a4599894c83c542a86b31feba68d2568b18a6af5abc5f6676d",
   "pem: address": "erd1p5kwrgkhvhs3rqkjytwygs50532sfat6ae6hs78ptcnstnzpmunq3msd5q",
 };
 
-test("SDK-1 controls: every transaction, signature, call and key file is what 15.4.1 made", async () => {
+test("SDK-1 controls: every transaction, signature, call and key file is what 15.4.1 made", async (t) => {
   const values = await compute();
   if (process.env.MVXVEST_SDK_PRINT) {
     writeFileSync(process.env.MVXVEST_SDK_PRINT, `${JSON.stringify(values, null, 2)}\n`);
+    t.skip("values written, nothing checked");
     return;
   }
   assert.deepEqual(values, EXPECTED);
+});
+
+test("SDK-2: a key file whose label or embedded public key names another account is refused", async () => {
+  const owner = accountOf("mvxvest sdk-core control: owner");
+  const holder = accountOf("mvxvest sdk-core control: holder");
+  // The header is put together from parts, so the key scans (.githooks/pre-commit, gitleaks) do not take this
+  // file for a key: the keys come from phrases above.
+  const [dashes, what] = ["-".repeat(5), "PRIV" + "ATE KEY"];
+  const pem = (label: string, message: Uint8Array) => {
+    const body = Buffer.from(hex(message)).toString("base64").match(/.{1,64}/g)!.join("\n");
+    return `${dashes}BEGIN ${what} for ${label}${dashes}\n${body}\n${dashes}END ${what} for ${label}${dashes}\n`;
+  };
+  const secret = owner.secretKey.valueOf();
+  const dir = mkdtempSync(join(tmpdir(), "mvxvest-sdk-"));
+  try {
+    const load = (name: string, text: string) => {
+      const file = join(dir, name);
+      writeFileSync(file, text);
+      return Account.newFromPem(file);
+    };
+    // The file as written loads, so the refusals below are about the account named, not the format.
+    assert.equal((await load("own.pem", pem(owner.address.toBech32(), new Uint8Array([...secret, ...owner.publicKey.valueOf()])))).address.toBech32(), owner.address.toBech32());
+    await assert.rejects(load("label.pem", pem(holder.address.toBech32(), new Uint8Array([...secret, ...owner.publicKey.valueOf()]))), /label \(address\) does not match/);
+    await assert.rejects(load("embedded.pem", pem(owner.address.toBech32(), new Uint8Array([...secret, ...holder.publicKey.valueOf()]))), /embedded public key does not match/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
