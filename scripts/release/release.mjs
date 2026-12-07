@@ -30,7 +30,8 @@
 // The key is FOXSY's release key, by default ~/.config/foxleague-agent/release-key.pem:
 // an encrypted PKCS#8 PEM or mvxsafe's scrypt-sealed form. A key in the clear is
 // refused. The passphrase is asked on the terminal only, after the build, never
-// from an argument, a variable or a file. This tool never makes or writes a key file.
+// from an argument, a variable or a file. What was typed or pasted before the prompt
+// is thrown away, never tried. This tool never makes or writes a key file.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -94,13 +95,48 @@ const git = (cwd, args) =>
   }).trim();
 const gitOk = (cwd, args) => spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], { stdio: 'ignore' }).status === 0;
 
-/** A line typed with no echo, on the terminal only. */
-const askHidden = (question) =>
-  new Promise((done, failed) => {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
-      failed(new Error('the passphrase is typed in a terminal, never piped in'));
-      return;
-    }
+/**
+ * Reads and drops what waits on the terminal before a prompt: keys typed ahead or a block pasted with the
+ * command. On 7 Dec 2026 (v0.2.1) the steps after signing were pasted with it and the prompt took their
+ * lines as passphrases. Raw mode hands over a last line with no newline too. It reads until the
+ * terminal is quiet for `quiet` ms (at most `most` ms) and returns how many bytes it dropped.
+ */
+const dropTypedAhead = (input, quiet = 100, most = 2000) =>
+  new Promise((done) => {
+    let dropped = 0;
+    let timer;
+    let ended = false;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      clearTimeout(limit);
+      input.off('data', drop);
+      input.pause();
+      input.setRawMode(false);
+      done(dropped);
+    };
+    const drop = (chunk) => {
+      dropped += chunk.length;
+      clearTimeout(timer);
+      timer = setTimeout(finish, quiet);
+    };
+    const limit = setTimeout(finish, most);
+    input.setRawMode(true);
+    input.on('data', drop);
+    input.resume();
+    timer = setTimeout(finish, quiet);
+  });
+
+/** A line typed with no echo, on the terminal only, after what waited there is thrown away. */
+const askHidden = async (question) => {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error('the passphrase is typed in a terminal, never piped in');
+  }
+  if (await dropTypedAhead(process.stdin)) {
+    say('Threw away what was typed or pasted before this prompt: it is not tried as the passphrase and the shell will not run it. Run any steps pasted with this one again after it.');
+  }
+  return new Promise((done, failed) => {
     const prompt = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     prompt._writeToOutput = (text) => {
       if (text.startsWith(question)) process.stdout.write(question);
@@ -117,6 +153,7 @@ const askHidden = (question) =>
       done(answer);
     });
   });
+};
 
 /** Reads the key file and checks its form; the passphrase is not asked here. */
 const loadKeyFile = (file) => {
