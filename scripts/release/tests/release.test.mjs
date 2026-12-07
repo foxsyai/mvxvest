@@ -36,11 +36,15 @@ const runPiped = (args, input = '') => {
   return { code: run.status, out: run.stdout + run.stderr };
 };
 
-/** Runs the tool on a pseudo-terminal and types `answers`, one at each passphrase prompt. */
-const runOnTerminal = (args, answers) =>
+/**
+ * Runs the tool on a pseudo-terminal and types `answers`, one at each passphrase prompt. `pasted` reaches the
+ * terminal as the tool starts, before any prompt: what a block pasted with the command leaves there.
+ */
+const runOnTerminal = (args, answers, pasted = '') =>
   new Promise((done) => {
     const quoted = [process.execPath, TOOL, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ');
     const child = spawn('script', ['-q', '-e', '-c', quoted, '/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    if (pasted) child.stdin.write(pasted);
     let out = '';
     let asked = 0;
     const onData = (chunk) => {
@@ -202,6 +206,23 @@ describe('release.mjs', () => {
       assert.equal(r.asked, 3);
       assert.match(r.out, /REFUSING: the passphrase does not open the release key/);
       assert.equal(existsSync(join(folder, 'release.json.sig')), false);
+    });
+
+    it('throws away lines pasted before the prompt: only what is typed at the prompt is tried', async () => {
+      // On 7 Dec 2026 (v0.2.1) the steps after signing were pasted with it and their lines reached the prompt
+      // as passphrases; the first time the release was not signed and the steps after it ran anyway.
+      const pasted = join(dir, 'pasted');
+      mkdirSync(pasted);
+      writeFileSync(join(pasted, 'release.json'), readFileSync(join(folder, 'release.json')));
+      for (const network of ['devnet', 'mainnet']) writeTree(join(pasted, 'site', network), siteFiles(network, commit));
+      const block = '\n# 5. Deploy both sites\ncd dapp && ./deploy.sh devnet --release <the release>\nhalf a line';
+      const r = await runOnTerminal(['sign', pasted, '--ci', ciHash(), '--key', join(dir, 'keys', 'pkcs8.pem'), '--repo', repo], [PASSPHRASE], block);
+      assert.equal(r.code, 0, r.out);
+      assert.equal(r.asked, 1, r.out);
+      assert.doesNotMatch(r.out, /does not open it/);
+      assert.match(r.out, /Threw away what was typed or pasted before this prompt/);
+      const result = checkSignatures(readFileSync(join(pasted, 'release.json')), readFileSync(join(pasted, 'release.json.sig'), 'utf8'), [keys.pkcs8.publicKey]);
+      assert.deepEqual(result.trusted, [keyId(keys.pkcs8.publicKey)]);
     });
 
     it('refuses a first signature without CI\'s list or with another one', async () => {
