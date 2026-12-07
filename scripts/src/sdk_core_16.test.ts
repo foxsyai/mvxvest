@@ -13,7 +13,9 @@
 // setKeyDisplay with no tags as setup.ts and mainnet.ts send it), the same calls through the dApp's VestingClient
 // (which the devnet helpers import, and which runs here on the scripts' sdk-core), a deploy and an upgrade,
 // transfers and a token issue, and the transactions mainnet.ts and multisig.ts build by hand (a change of owner, a
-// sweep, a proposal from a guarded account), each signed by a key made here from a phrase; and a PEM file loaded.
+// sweep, a proposal from a guarded account), each signed by a key made here from a phrase. Calls with no gas limit go
+// through lib.ts's own entrypoint() on devnet and mainnet: the network's simulation (a stand-in here) times 1.2.
+// Last, a PEM file loaded.
 // SDK-2 is what 16 adds: it refuses a key file whose label or embedded public key names another account, which
 // 15.4.1 loaded as the key it holds.
 //
@@ -41,6 +43,7 @@ import {
 } from "@multiversx/sdk-core";
 import { EGLD, VestingClient, type NewVesting } from "../../dapp/src/vesting/client.ts";
 import type { Curve } from "../../dapp/src/vesting/schedule.ts";
+import { entrypoint } from "./lib.js";
 
 const SCRIPTS = fileURLToPath(new URL("..", import.meta.url));
 const ROOT = join(SCRIPTS, "..");
@@ -186,6 +189,43 @@ async function compute(): Promise<Record<string, string>> {
   proposal.signature = await owner.signTransaction(proposal);
   signed("hand-built, guarded proposal", proposal);
 
+  // Through lib.ts's own entrypoint(), as the scripts build: a call with no gas limit gets the network's simulation
+  // times 1.2 (mainnet.ts deploys and sets up that way). The simulation is a stand-in on the entrypoint's provider,
+  // which records what it was asked; nothing reaches a network.
+  const viaLib = (net: "devnet" | "mainnet", name: string) => {
+    const before = process.env.MVXVEST_NETWORK;
+    process.env.MVXVEST_NETWORK = net;
+    try {
+      const ep = entrypoint();
+      Object.assign(ep.createNetworkProvider(), {
+        estimateTransactionCost: async (tx: Transaction) => {
+          out[`${name}: simulated`] = digest(JSON.stringify(tx.toPlainObject()));
+          return { gasLimit: 12_345_679 };
+        },
+      });
+      return ep;
+    } finally {
+      if (before === undefined) delete process.env.MVXVEST_NETWORK;
+      else process.env.MVXVEST_NETWORK = before;
+    }
+  };
+  const estimated = (name: string, tx: Transaction) => {
+    out[`${name}: gas limit`] = tx.gasLimit.toString();
+    signed(name, tx);
+  };
+  const code = { bytecode, arguments: [], isUpgradeable: true, isReadable: true, isPayable: false, isPayableBySmartContract: false };
+  estimated("lib devnet, setKeyDisplay", await viaLib("devnet", "lib devnet, setKeyDisplay").createSmartContractController(abi).createTransactionForExecute(owner, 40n, {
+    contract, function: "setKeyDisplay", arguments: ["Claim", "", "https://devnet.mvxvest.io/nft/claim-key-2.png", "https://devnet.mvxvest.io/nft/claim-key-2.svg"],
+  }));
+  estimated("lib devnet, deploy", await viaLib("devnet", "lib devnet, deploy").createSmartContractController(abi).createTransactionForDeploy(owner, 41n, code));
+  estimated("lib devnet, transfer", await viaLib("devnet", "lib devnet, transfer").createTransfersController().createTransactionForTransfer(owner, 42n, {
+    receiver: holder.address, tokenTransfers: [new TokenTransfer({ token: tfox, amount: 10n ** 18n })],
+  }));
+  estimated("lib mainnet, deploy", await viaLib("mainnet", "lib mainnet, deploy").createSmartContractController(abi).createTransactionForDeploy(owner, 1n, code));
+  estimated("lib mainnet, unpauseCreation", await viaLib("mainnet", "lib mainnet, unpauseCreation").createSmartContractController(abi).createTransactionForExecute(owner, 9n, {
+    contract, function: "unpauseCreation", arguments: [],
+  }));
+
   // A PEM file as the wallets write it, loaded the way signer() loads one.
   const dir = mkdtempSync(join(tmpdir(), "mvxvest-sdk-"));
   try {
@@ -310,6 +350,36 @@ const EXPECTED: Record<string, string> = {
   "hand-built, guarded proposal: signature": "8299aa183506ece56d436594516630aa66f9ca650f38583ff414f271b275941df3100a4ac24c86046296b86257b9828d177ca07e8d3faa63696e12111578b40e",
   "hand-built, guarded proposal: hash": "623a6dd8bbeba4d01b5c6f0b74065652a86140b63ee01bce496d44db5ad2a16d",
   "hand-built, guarded proposal: json": "477502fe5b1f81a4599894c83c542a86b31feba68d2568b18a6af5abc5f6676d",
+  "lib devnet, setKeyDisplay: simulated": "0fb32012d0378de7dbc880ea18e6e6ce2a4ef729897c35b7361462214990a0f8",
+  "lib devnet, setKeyDisplay: gas limit": "14814814",
+  "lib devnet, setKeyDisplay: bytes": "5de852dd870e4f79ac5514b15c19f74729def090021312afb69b6218612a535e",
+  "lib devnet, setKeyDisplay: signature": "ccbd369e5471922b601e2a780d87c314771e11bfb0115c3874e7a8b1a1aaa5890081f66e3c9f991a5aaab49acd36ccc8802aa916623667466c7f56075a80e509",
+  "lib devnet, setKeyDisplay: hash": "c18d9e93491da92366e184eb77690572523932402ab899df1b32e7ce1d5ae6a2",
+  "lib devnet, setKeyDisplay: json": "fe15924cf4c058a2f58b8b9b36c3e3d297c1d914be6a6d647c4c0931b6813f15",
+  "lib devnet, deploy: simulated": "aeffd250cd7ee62ecca8992dd104aefd1ea0cc9216cf169f5b0bcebf395edf06",
+  "lib devnet, deploy: gas limit": "14814814",
+  "lib devnet, deploy: bytes": "d01937135a96fd21c352859f02d3f47253e3621123b28878020a29d0adbe318a",
+  "lib devnet, deploy: signature": "93db2b2cb019bd6651feb23af300a4669e82bc696b91a6bdc5ff58948138133e8f1b54f7cb0f4a263d0c927c196613f09209be5a20f257a4a74a8ed25326770c",
+  "lib devnet, deploy: hash": "9816e2ae7b06ea54c9ede6fcf49483111d172616d703f469b3929b2ececcc24e",
+  "lib devnet, deploy: json": "45fc727ac5f64f8cdd2b1c7032d5e95451a1acbd1760edbe466dbd099640d97a",
+  "lib devnet, transfer: simulated": "278a5a181420ef6df547456af7192daf9e37293eee196a2eb99e9642adfa2ed9",
+  "lib devnet, transfer: gas limit": "14814814",
+  "lib devnet, transfer: bytes": "eb4322aa7bc849af00523b0f3555dc1f11fb14d7370ded63aed574309ba88759",
+  "lib devnet, transfer: signature": "59dec8cd225a3299dcfb59f144732328a95ddff9cb90020bfba8c9770cb932d6678919b576da6e4e94772db483b36d4adb81fdfcd3cf0e9467ae9d23802c0f00",
+  "lib devnet, transfer: hash": "6b692ff91ce9bb26d4c79c9797157bcf331551c331f39c8837838fd9289d128a",
+  "lib devnet, transfer: json": "62cd77ee58625042839478b4707c80b29b30306c186f17d25eb09186a4a1f760",
+  "lib mainnet, deploy: simulated": "c0787f72304540cd69884d5804b098730401665bf86b81dcb0e5011b7af18769",
+  "lib mainnet, deploy: gas limit": "14814814",
+  "lib mainnet, deploy: bytes": "72c1742ee27e75795ef86efe50b6f56efdeca37a022f1c7ef8a42d244bc78690",
+  "lib mainnet, deploy: signature": "a8244f792b4916ec3116eb53cda96f4da68680be567c40847d8d003cf1c742166b840ab7a285158f751178b946e53027dbef961a097a1c9d2d994bdb5b384d0b",
+  "lib mainnet, deploy: hash": "32a25242f6b1ebbdc51a59992f44dbb9838373dd98a25a41a682acfb17184778",
+  "lib mainnet, deploy: json": "1106da3f454535f69c640038690f77e7a5fbfd6882c1da5eecf5c6a8d299ff91",
+  "lib mainnet, unpauseCreation: simulated": "0fbd927736f6c7b816cb98b4399f848332e580fe9add5daaaa26b9f46b0a1cb7",
+  "lib mainnet, unpauseCreation: gas limit": "14814814",
+  "lib mainnet, unpauseCreation: bytes": "f39e98a978485df97bc5b9aa46012e0e87d21ec1ac527b5e8bb789873f73c89f",
+  "lib mainnet, unpauseCreation: signature": "f711669d0682630285c32d8dfcbd1942d60424d613daf149d230a4cc37f644ad4b1a15e2c2bb42d45d0a7fd245fabf785e00ea3013bd6a1da3d6f7887c304704",
+  "lib mainnet, unpauseCreation: hash": "2595e5f97872c365397536fd05b2fe396ab42cab2f1a05308657228e1897b63a",
+  "lib mainnet, unpauseCreation: json": "e5b1d382a4ebd921a0eca87327d32eaf23c13ecfbbbf3251b0907f0c079c83ce",
   "pem: address": "erd1p5kwrgkhvhs3rqkjytwygs50532sfat6ae6hs78ptcnstnzpmunq3msd5q",
 };
 
