@@ -252,16 +252,43 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
     assert.match(r.out, /REFUSING: name the deploy key by its full path/);
     assert.ok(!r.calls.some((c) => c.startsWith('rsync ')));
   });
-  it('the nginx file serves both sites from /srv/mvxvest, which the shared account cannot write', () => {
-    const conf = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
-    const roots = [...conf.matchAll(/^\s*root\s+([^;\s]+);/gm)].map((m) => m[1]);
-    assert.deepEqual(roots, ['/srv/mvxvest/mvxvest.io', '/srv/mvxvest/devnet.mvxvest.io']);
+  it('the nginx file serves both sites from /srv/mvxvest and answers the certificate challenge from /srv/mvxvest/acme', () => {
+    // The shared account cannot write /srv/mvxvest. Only root can write /srv/mvxvest/acme, so only
+    // certbot (root) answers the challenge, as mvxsafe's from /srv/mvxsafe/acme: a folder another
+    // account can write would let whoever holds one of its keys get a certificate for the site.
+    assert.deepEqual(nginxProblems(nginxFile()), []);
   });
-  it('answers the certificate challenge from /srv/mvxvest/acme, which only root can write', () => {
-    // A folder the shared account can write would let whoever holds one of its keys pass the
-    // challenge and get a certificate for the site; mvxsafe answers from /srv/mvxsafe/acme.
-    const conf = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
-    const challenge = [...conf.matchAll(/location \/\.well-known\/acme-challenge\/ \{ root ([^;\s]+); \}/g)].map((m) => m[1]);
-    assert.deepEqual(challenge, ['/srv/mvxvest/acme', '/srv/mvxvest/acme']);
-  });
+  // Each change below would let another account serve a site or answer its challenge, so the
+  // check must refuse every one (the independent review of PR #41 found the first ones passing).
+  const CHALLENGE = '    location /.well-known/acme-challenge/ { root /srv/mvxvest/acme; }';
+  for (const [what, change] of [
+    ['the challenge line is commented out', (conf) => conf.replace(CHALLENGE, `    # ${CHALLENGE.trim()}`)],
+    ['a regex location answers the challenge from /var/www/html', (conf) => conf.replace(CHALLENGE, `${CHALLENGE}\n    location ~ ^/\\.well-known/acme-challenge/ { root /var/www/html; }`)],
+    ['a regex location answers it with alias', (conf) => conf.replace(CHALLENGE, `${CHALLENGE}\n    location ~ ^/\\.well-known/acme-challenge/(.+)$ { alias /var/www/html/.well-known/acme-challenge/$1; }`)],
+    ['a port 80 block includes another file', (conf) => conf.replace('    listen [::]:80;', '    listen [::]:80;\n    include snippets/letsencrypt.conf;')],
+    ['www.mvxvest.io has no port 80 block', (conf) => conf.replace('server_name mvxvest.io www.mvxvest.io;', 'server_name mvxvest.io;')],
+    ['a 443 block answers the challenge from /var/www/html', (conf) => conf.replace('    root /srv/mvxvest/mvxvest.io;', '    root /srv/mvxvest/mvxvest.io;\n    location /.well-known/acme-challenge/ {root /var/www/html;}')],
+    ['a site location reads another folder', (conf) => conf.replace('location ^~ /nft/ {', 'location ^~ /nft/ { root /var/www/mvxvest.io;')],
+    ['the challenge goes back to /var/www/html', (conf) => conf.replaceAll('root /srv/mvxvest/acme;', 'root /var/www/html;')],
+    ['a site is served from /var/www', (conf) => conf.replace('root /srv/mvxvest/devnet.mvxvest.io;', 'root /var/www/devnet.mvxvest.io;')],
+  ]) {
+    it(`the nginx check refuses a file where ${what}`, () => {
+      const changed = change(nginxFile());
+      assert.notEqual(changed, nginxFile(), 'the change applies to the file');
+      assert.notDeepEqual(nginxProblems(changed), []);
+    });
+  }
 });
+
+const nginxFile = () => readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+
+// What in the nginx file would let an account other than root serve the sites or answer their
+// certificate challenge; empty when the file is sound.
+function nginxProblems(conf) {
+  const problems = [];
+  const roots = [...conf.matchAll(/^\s*root\s+([^;\s]+);/gm)].map((m) => m[1]);
+  if (roots.join(' ') !== '/srv/mvxvest/mvxvest.io /srv/mvxvest/devnet.mvxvest.io') problems.push(`site roots: ${roots.join(' ')}`);
+  const challenge = [...conf.matchAll(/location \/\.well-known\/acme-challenge\/ \{ root ([^;\s]+); \}/g)].map((m) => m[1]);
+  if (challenge.join(' ') !== '/srv/mvxvest/acme /srv/mvxvest/acme') problems.push(`challenge roots: ${challenge.join(' ')}`);
+  return problems;
+}
