@@ -247,4 +247,14 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
     const roots = [...conf.matchAll(/\broot\s+([^;\s]+);/g)].map((m) => m[1]).filter((root) => root !== '/var/www/html');
     assert.deepEqual(roots, ['/srv/mvxvest/mvxvest.io', '/srv/mvxvest/devnet.mvxvest.io']);
   });
+  it('the incident runbook says what to do when a changed version.txt makes the folder check refuse the clean deploy', () => {
+    // Whoever held a stolen key could also delete or rewrite version.txt; the check then
+    // fails closed, and the runbook must say how to get the clean deploy through.
+    const runbook = readFileSync(join(REPO, 'docs', 'DEPLOY.md'), 'utf8');
+    const section = runbook.slice(runbook.indexOf('**If someone else wrote the web root**'));
+    const rotate = section.slice(0, section.indexOf('\n- **Make browsers drop'));
+    assert.match(rotate, /version\.txt/, 'names the file the folder check reads');
+    assert.match(rotate, /\/home\/mvxvest\/\.ssh\/authorized_keys/, 'names the file that binds each key to its folder');
+    assert.match(rotate, /sudo -u mvxvest/, 'puts version.txt back as the account that owns the folder');
+  });
 });
