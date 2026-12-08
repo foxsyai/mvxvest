@@ -96,7 +96,8 @@ function runDeploy(work, { network = 'devnet', audit = 0, live, env = {} } = {})
     `case "$1 $2 $3" in "install"*) echo "(shim) pnpm install skipped: node_modules is the linked, locked tree"; exit 0;; "-s exec jest"*) echo "(shim) jest skipped"; exit 0;; "audit"*) echo "(shim) pnpm audit answers ${audit}"; exit ${audit};; esac\n` +
       `exec "${realPnpm}" "$@"`
   );
-  shimOf('rsync', 'exit 0');
+  // Asked for the server's version.txt (the folder the key reaches), it holds this network's site.
+  shimOf('rsync', `case "$*" in *:version.txt*) for a in "$@"; do last="$a"; done; printf '%s\\n' 'seen ${network}' > "$last";; esac\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf(
     'curl',
@@ -112,7 +113,8 @@ function runDeploy(work, { network = 'devnet', audit = 0, live, env = {} } = {})
     maxBuffer: 64 * 1024 * 1024
   });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
-  const rsync = calls.find((c) => c.startsWith('rsync ')) || '';
+  // The upload, not the read of the server's version.txt before it.
+  const rsync = calls.find((c) => c.startsWith('rsync ') && !c.includes(':version.txt')) || '';
   const said = (run.stdout + run.stderr)
     .split('\n')
     .filter((l) => /^(REFUSING|Building|build\/|Shipping|Live:|The |\(shim\))/.test(l));

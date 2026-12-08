@@ -130,7 +130,8 @@ function runDeploy(repo, { meanwhile = '' } = {}) {
       `esac\nexec "${realPnpm}" "$@"`
   );
   // What rsync is asked to upload is kept, so the case is judged by what would have reached the server.
-  shimOf('rsync', `for a in "$@"; do case "$a" in build/) rm -rf "${shipped}"; cp -R build "${shipped}";; esac; done\nexit 0`);
+  // Asked for the server's version.txt (the folder the key reaches), it holds the devnet site.
+  shimOf('rsync', `case "$*" in *:version.txt*) for a in "$@"; do last="$a"; done; printf '%s\\n' 'seen devnet' > "$last";; esac\nfor a in "$@"; do case "$a" in build/) rm -rf "${shipped}"; cp -R build "${shipped}";; esac; done\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf(
     'curl',

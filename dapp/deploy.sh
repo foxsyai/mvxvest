@@ -55,8 +55,12 @@ case "$NETWORK" in
   mainnet) KEY="${DEPLOY_KEY_MAINNET:-$HOME/.ssh/mvxvest_deploy_mainnet}"; KEY_VAR=DEPLOY_KEY_MAINNET ;;
   devnet)  KEY="${DEPLOY_KEY_DEVNET:-$HOME/.ssh/mvxvest_deploy_devnet}"; KEY_VAR=DEPLOY_KEY_DEVNET ;;
 esac
+# By its full path: the script changes folder below, and the check must hold there.
+case "$KEY" in /*) ;; *) echo "REFUSING: name the deploy key by its full path, not $KEY ($KEY_VAR)."; exit 1 ;; esac
 [ -r "$KEY" ] || { echo "REFUSING: no deploy key at $KEY ($KEY_VAR=<file> names another)."; exit 1; }
-export RSYNC_RSH="ssh -o IdentitiesOnly=yes -o BatchMode=yes -i $KEY"
+# A connection of its own: one shared with another session would carry that
+# session's key, and with it another folder.
+export RSYNC_RSH="ssh -o IdentitiesOnly=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -i $KEY"
 
 cd "$HERE"
 
@@ -230,6 +234,18 @@ case "$NETWORK" in
   devnet)  URL="https://devnet.mvxvest.io/" ;;
   *) echo "REFUSING: no host for $NETWORK."; exit 1 ;;
 esac
+
+# The key, not this script, decides the folder. Before anything there is
+# replaced, it must hold this network's site: version.txt names the network. A
+# key file named for the other site, or two keys swapped on the server, stops
+# here rather than after a --delete (independent review of #38).
+there="$(mktemp -d "${TMPDIR:-/tmp}/mvxvest-there-XXXXXX")"
+if ! rsync -q "$REMOTE:version.txt" "$there/version.txt" 2>/dev/null; then
+  rm -rf "$there"; echo "REFUSING: could not read version.txt through the $NETWORK key ($KEY): nothing was uploaded."; exit 1
+fi
+seen="$(cat "$there/version.txt")"; rm -rf "$there"
+[ "${seen##* }" = "$NETWORK" ] ||
+  { echo "REFUSING: the $NETWORK key reaches the folder of ${seen##* } ('$seen'), not $NETWORK's: nothing was uploaded. Check $KEY_VAR and the server's keys."; exit 1; }
 
 echo "Shipping to $REMOTE, into the $NETWORK site's folder (its key's) ..."
 # Every file lands under a temporary name and all are switched in together at
