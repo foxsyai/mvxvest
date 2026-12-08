@@ -57,7 +57,8 @@ const setUp = ({ signer, manifestCommit, tamper = () => {} } = {}) => {
 const keyOf = (tmp, network) => join(tmp, `key-${network}`);
 const REMOTE = 'mvxvest@134.209.228.52';
 
-const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release', release], env = {} } = {}) => {
+// What the folder a key reaches holds before the upload: `<commit> <network>` in version.txt, or nothing to read (null).
+const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release', release], env = {}, there = `seen ${network}` } = {}) => {
   const shim = join(tmp, 'shim');
   const log = join(tmp, 'calls.log');
   for (const net of ['devnet', 'mainnet']) if (!existsSync(keyOf(tmp, net))) writeFileSync(keyOf(tmp, net), 'a stand-in key, never read\n');
@@ -70,8 +71,9 @@ const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release'
     chmodSync(join(shim, name), 0o755);
   };
   shimOf('pnpm', 'case "$1" in audit) echo "(shim) pnpm audit answers 0"; exit 0;; esac\necho "(shim) pnpm $* was not expected for a release"; exit 1');
-  // The source folder rsync is asked to upload is kept.
-  shimOf('rsync', `echo "RSYNC_RSH $RSYNC_RSH" >> "${log}"\nfor a in "$@"; do case "$a" in */) [ -d "$a" ] && { rm -rf "${shipped}"; cp -R "$a" "${shipped}"; };; esac; done\nexit 0`);
+  // The source folder rsync is asked to upload is kept. Asked for the server's version.txt, it gives what the case says.
+  const read = there === null ? 'echo "rsync: (shim) nothing to read" >&2; exit 23' : `for a in "$@"; do last="$a"; done; printf '%s\\n' '${there}' > "$last"; exit 0`;
+  shimOf('rsync', `echo "RSYNC_RSH $RSYNC_RSH" >> "${log}"\ncase "$*" in *:version.txt*) ${read};; esac\nfor a in "$@"; do case "$a" in */) [ -d "$a" ] && { rm -rf "${shipped}"; cp -R "$a" "${shipped}"; };; esac; done\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf('curl', `case "$*" in *accounts/*codeHash*) printf '%s' '${answer}'; exit 0;; *http_code*) printf 200;; *version.txt) cat "${shipped}/version.txt";; esac\nexit 0`);
   // The live check reads the real sites: here it only answers what the case says.
@@ -197,11 +199,14 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
     withRelease(`${network}: uploads as ${REMOTE} with the ${network} key alone, into the folder the server binds it to`, {}, (setup) => {
       const r = deploy(setup, network);
       assert.equal(r.status, 0, r.out.slice(-2000));
-      const uploads = r.calls.filter((c) => c.startsWith('rsync '));
+      const uploads = r.calls.filter((c) => c.startsWith('rsync ') && c.endsWith(` ${REMOTE}:`));
       assert.equal(uploads.length, 1, r.calls.join('\n'));
-      assert.ok(uploads[0].endsWith(` ${REMOTE}:`), uploads[0]);
       assert.match(uploads[0], / --chmod=D755,F644 /);
-      assert.deepEqual(r.calls.filter((c) => c.startsWith('RSYNC_RSH ')), [`RSYNC_RSH ssh -o IdentitiesOnly=yes -o BatchMode=yes -i ${keyOf(setup.tmp, network)}`]);
+      // Before it, the folder the key reaches is read: it must be this network's site.
+      const look = r.calls.findIndex((c) => c.startsWith('rsync ') && c.includes(` ${REMOTE}:version.txt `));
+      assert.ok(look >= 0 && look < r.calls.indexOf(uploads[0]), r.calls.join('\n'));
+      // The site's key alone, on a connection of its own (a shared one would carry another key's folder).
+      assert.deepEqual([...new Set(r.calls.filter((c) => c.startsWith('RSYNC_RSH ')))], [`RSYNC_RSH ssh -o IdentitiesOnly=yes -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -i ${keyOf(setup.tmp, network)}`]);
       assert.ok(!r.calls.some((c) => c.includes('web@')), 'the shared account is not used');
     });
   }
@@ -215,6 +220,26 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
     const r = deploy(setup, 'mainnet', { env: { DEPLOY_KEY_MAINNET: join(setup.tmp, 'no-such-key') } });
     assert.notEqual(r.status, 0);
     assert.match(r.out, /REFUSING: no deploy key at /);
+    assert.ok(!r.calls.some((c) => c.startsWith('rsync ')));
+  });
+  for (const [network, other] of [['devnet', 'mainnet'], ['mainnet', 'devnet']]) {
+    withRelease(`refuses a ${network} upload when its key reaches the ${other} site's folder, before anything is replaced`, {}, (setup) => {
+      const r = deploy(setup, network, { there: `b5c826172cb11981f962aa344cafe3c35671ee8b ${other}` });
+      assert.notEqual(r.status, 0);
+      assert.match(r.out, new RegExp(`REFUSING: the ${network} key reaches the folder of ${other}`));
+      assert.ok(!r.uploaded, r.calls.join('\n'));
+    });
+  }
+  withRelease('refuses when the folder the key reaches cannot be read, and uploads nothing', {}, (setup) => {
+    const r = deploy(setup, 'devnet', { there: null });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /REFUSING: could not read version\.txt through the devnet key/);
+    assert.ok(!r.uploaded);
+  });
+  withRelease('refuses a key named by a relative path, before any work', {}, (setup) => {
+    const r = deploy(setup, 'devnet', { env: { DEPLOY_KEY_DEVNET: 'key-devnet' } });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /REFUSING: name the deploy key by its full path/);
     assert.ok(!r.calls.some((c) => c.startsWith('rsync ')));
   });
   it('the nginx file serves both sites from /srv/mvxvest, which the shared account cannot write', () => {
