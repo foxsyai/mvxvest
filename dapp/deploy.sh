@@ -240,7 +240,8 @@ esac
 # key file named for the other site, or two keys swapped on the server, stops
 # here rather than after a --delete (independent review of #38).
 there="$(mktemp -d "${TMPDIR:-/tmp}/mvxvest-there-XXXXXX")"
-if ! rsync -q "$REMOTE:version.txt" "$there/version.txt" 2>/dev/null; then
+# rsync skips a link or a folder of that name without an error and writes nothing.
+if ! rsync -q "$REMOTE:version.txt" "$there/version.txt" 2>/dev/null || [ ! -f "$there/version.txt" ]; then
   rm -rf "$there"; echo "REFUSING: could not read version.txt through the $NETWORK key ($KEY): nothing was uploaded."; exit 1
 fi
 seen="$(cat "$there/version.txt")"; rm -rf "$there"
