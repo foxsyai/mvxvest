@@ -16,15 +16,20 @@
 # throwaway clone with rsync, ssh and curl stood in for. The lockfile and the
 # store: scripts/src/audit6_redteam_A6-RED-01.test.ts and A6-RED-07.test.ts.
 #
-# The droplet serves about ten other sites from the same nginx. This script only
-# writes /var/www/mvxvest.io or /var/www/devnet.mvxvest.io and never touches the
-# nginx config (scripts/server/nginx-mvxvest.io.conf). The key images live in
-# public/nft/, so they are part of every build and survive rsync --delete.
+# The droplet serves about ten other sites from the same nginx. Since 8 Dec 2026
+# mvxvest has its own account there, `mvxvest`, which can do one thing: receive
+# an rsync into one folder (sixth audit, A6-OPS-01; as mvxsafe since 6 Dec). Its
+# two keys are each bound by `restrict,command="rrsync <folder>"` to one site:
+# mvxvest.io is /srv/mvxvest/mvxvest.io, devnet.mvxvest.io is
+# /srv/mvxvest/devnet.mvxvest.io. /srv/mvxvest is root's, so the shared `web`
+# account, which other sites' deploys use, can neither write nor swap them. This
+# script never touches the nginx config (scripts/server/nginx-mvxvest.io.conf).
+# The key images live in public/nft/, so they are part of every build, survive
+# rsync --delete and are written by this site's key alone.
 set -euo pipefail
 
 NETWORK="${1:-}"
-REMOTE="web@134.209.228.52"
-REMOTE_DIR="/var/www/mvxvest.io"
+REMOTE="mvxvest@134.209.228.52"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$NETWORK" in
@@ -41,6 +46,17 @@ case "${2:-}" in
     RELEASE="$(cd "$3" && pwd)" ;;
   *) echo "Unknown option ${2}: ./deploy.sh <network> [--release <folder>]"; exit 1 ;;
 esac
+
+# The key for this site only: the server binds it to the site's folder, so the
+# upload below names no path. The key, not this script, decides where files land.
+# One key for both sites is refused.
+[ -z "${DEPLOY_KEY:-}" ] || { echo "REFUSING: DEPLOY_KEY is set; name the key per site with DEPLOY_KEY_MAINNET or DEPLOY_KEY_DEVNET."; exit 1; }
+case "$NETWORK" in
+  mainnet) KEY="${DEPLOY_KEY_MAINNET:-$HOME/.ssh/mvxvest_deploy_mainnet}"; KEY_VAR=DEPLOY_KEY_MAINNET ;;
+  devnet)  KEY="${DEPLOY_KEY_DEVNET:-$HOME/.ssh/mvxvest_deploy_devnet}"; KEY_VAR=DEPLOY_KEY_DEVNET ;;
+esac
+[ -r "$KEY" ] || { echo "REFUSING: no deploy key at $KEY ($KEY_VAR=<file> names another)."; exit 1; }
+export RSYNC_RSH="ssh -o IdentitiesOnly=yes -o BatchMode=yes -i $KEY"
 
 cd "$HERE"
 
@@ -210,17 +226,18 @@ grep -q 'Minified React error' "$BUILD"/assets/index-*.js ||
 # devnet goes to its own host, which exists so the whole cycle can be tried with
 # play money.
 case "$NETWORK" in
-  mainnet) DIR="$REMOTE_DIR"; URL="https://mvxvest.io/" ;;
-  devnet)  DIR="/var/www/devnet.mvxvest.io"; URL="https://devnet.mvxvest.io/" ;;
+  mainnet) URL="https://mvxvest.io/" ;;
+  devnet)  URL="https://devnet.mvxvest.io/" ;;
   *) echo "REFUSING: no host for $NETWORK."; exit 1 ;;
 esac
 
-echo "Shipping to $REMOTE:$DIR ..."
+echo "Shipping to $REMOTE, into the $NETWORK site's folder (its key's) ..."
 # Every file lands under a temporary name and all are switched in together at
 # the end, the old ones deleted after: deleting first removed the old bundle
 # while the old index.html still named it, a blank page for whoever loaded the
 # site during the upload (OPZ-01).
-rsync -a --delete --delay-updates --delete-delay "$BUILD/" "$REMOTE:$DIR/"
+# The files' modes are set here, not taken from this machine.
+rsync -a --delete --delay-updates --delete-delay --chmod=D755,F644 "$BUILD/" "$REMOTE:"
 
 # If the site is ever behind a password again (it was during the private
 # beta, 12 to 13 Oct 2026), pass it as MVXVEST_BETA_AUTH=user:password.

@@ -102,9 +102,12 @@ function runDeploy(work, { network = 'devnet', audit = 0, live, env = {} } = {})
     'curl',
     `case "$*" in *accounts/*codeHash*) ${answer ? `printf '%s' '${answer}'; exit 0` : 'exit 22'};; *http_code*) printf 200;; *version.txt) cat "${join(work, 'dapp', 'build', 'version.txt')}";; esac\nexit 0`
   );
+  // Each site's own deploy key (A6-OPS-01): a stand-in file, never read, since ssh is a stand-in.
+  const key = join(shim, '..', 'deploy-key');
+  writeFileSync(key, 'a stand-in key, never read\n');
   const run = spawnSync('bash', ['deploy.sh', network], {
     cwd: join(work, 'dapp'),
-    env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, ...env },
+    env: { ...process.env, DEPLOY_KEY_DEVNET: key, DEPLOY_KEY_MAINNET: key, PATH: `${shim}:${process.env.PATH}`, ...env },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   });
@@ -119,7 +122,8 @@ function runDeploy(work, { network = 'devnet', audit = 0, live, env = {} } = {})
     calls,
     rsync,
     refusal: said.filter((l) => l.startsWith('REFUSING')).join(' '),
-    shipped: /^rsync .*build\/ .*web@.*\/var\/www\//.test(rsync),
+    // The account alone: the server binds each key to its site's folder (A6-OPS-01).
+    shipped: /^rsync .*build\/ mvxvest@[^ ]+:$/.test(rsync),
     audited: calls.some((c) => /^pnpm audit --prod --audit-level=high/.test(c)),
     readHash: calls.some((c) => /^curl .*accounts\/erd1.*codeHash/.test(c))
   };
