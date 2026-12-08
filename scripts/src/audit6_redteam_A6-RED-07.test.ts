@@ -102,9 +102,12 @@ function deploy({ changedDependency = false, storeChanged = false } = {}) {
     for (const name of ["rsync", "ssh"]) standIn(name, "exit 0");
     // What `curl -f` answers when the API cannot be read: deploy.sh refuses there, before it builds.
     standIn("curl", "exit 22");
+    // The devnet site's own deploy key (A6-OPS-01): a stand-in file, never read, since ssh is a stand-in.
+    const key = join(shim, "..", "deploy-key");
+    writeFileSync(key, "a stand-in key, never read\n");
     const run = spawnSync("bash", ["deploy.sh", "devnet"], {
       cwd: join(work, "dapp"),
-      env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+      env: { ...process.env, DEPLOY_KEY_DEVNET: key, PATH: `${shim}:${process.env.PATH}` },
       encoding: "utf8",
     });
     const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
