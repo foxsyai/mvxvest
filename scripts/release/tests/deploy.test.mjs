@@ -283,12 +283,42 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
 const nginxFile = () => readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
 
 // What in the nginx file would let an account other than root serve the sites or answer their
-// certificate challenge; empty when the file is sound.
+// certificate challenge; empty when the file is sound. It reads the file as nginx does: comments
+// dropped, every root and alias wherever it stands, each server block on its own.
 function nginxProblems(conf) {
+  const text = conf.replace(/(^|[\s;{}])#[^\n]*/g, '$1');
   const problems = [];
-  const roots = [...conf.matchAll(/^\s*root\s+([^;\s]+);/gm)].map((m) => m[1]);
-  if (roots.join(' ') !== '/srv/mvxvest/mvxvest.io /srv/mvxvest/devnet.mvxvest.io') problems.push(`site roots: ${roots.join(' ')}`);
-  const challenge = [...conf.matchAll(/location \/\.well-known\/acme-challenge\/ \{ root ([^;\s]+); \}/g)].map((m) => m[1]);
-  if (challenge.join(' ') !== '/srv/mvxvest/acme /srv/mvxvest/acme') problems.push(`challenge roots: ${challenge.join(' ')}`);
+  const folders = [...text.matchAll(/(?:^|[\s;{])(root|alias)\s+([^;\s]+)\s*;/g)].map((m) => `${m[1]} ${m[2]}`);
+  const sound = ['root /srv/mvxvest/mvxvest.io', 'root /srv/mvxvest/devnet.mvxvest.io', 'root /srv/mvxvest/acme', 'root /srv/mvxvest/acme'];
+  if (folders.join(', ') !== sound.join(', ')) problems.push(`folders: ${folders.join(', ')}`);
+  // Let's Encrypt asks on port 80: every host has a block there that holds only the challenge
+  // from /srv/mvxvest/acme and the redirect to HTTPS.
+  const challenge = /location\s+\/\.well-known\/acme-challenge\/\s*\{\s*root\s+\/srv\/mvxvest\/acme\s*;\s*\}/;
+  const redirect = /location\s+\/\s*\{\s*return\s+301\s+https:\/\/[^;\s]+\s*;\s*\}/;
+  const hosts = new Set();
+  const onPort80 = new Set();
+  for (const block of serverBlocks(text)) {
+    const names = [...block.matchAll(/(?:^|[\s;])server_name\s+([^;]+);/g)].flatMap((m) => m[1].trim().split(/\s+/));
+    names.forEach((name) => hosts.add(name));
+    if (!/(?:^|[\s;])listen\s+(?:\[::\]:)?80\b/.test(block)) continue;
+    names.forEach((name) => onPort80.add(name));
+    if (!challenge.test(block)) problems.push(`${names.join(' ')}: no challenge from /srv/mvxvest/acme on port 80`);
+    const rest = block.replace(challenge, '').replace(redirect, '').split(';').map((statement) => statement.trim())
+      .filter((statement) => statement && !/^(listen|server_name)\s/.test(statement));
+    if (rest.length) problems.push(`${names.join(' ')}: port 80 also has ${rest.join('; ')}`);
+  }
+  for (const host of hosts) if (!onPort80.has(host)) problems.push(`${host}: no port 80 block`);
   return problems;
+}
+
+// The bodies of the file's top-level blocks (it holds only server blocks).
+function serverBlocks(text) {
+  const blocks = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{' && depth++ === 0) start = i + 1;
+    else if (text[i] === '}' && --depth === 0) blocks.push(text.slice(start, i));
+  }
+  return blocks;
 }
