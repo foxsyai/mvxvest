@@ -12,7 +12,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { hashTree, manifestBytes, sha256 } from '../manifest.js';
@@ -57,7 +57,9 @@ const setUp = ({ signer, manifestCommit, tamper = () => {} } = {}) => {
 const keyOf = (tmp, network) => join(tmp, `key-${network}`);
 const REMOTE = 'mvxvest@134.209.228.52';
 
-// What the folder a key reaches holds before the upload: `<commit> <network>` in version.txt, or nothing to read (null).
+// What the folder a key reaches holds before the upload: `<commit> <network>` in version.txt, nothing to read (null)
+// or a link or a folder of that name, which rsync skips without an error and without writing anything (NOT_A_FILE).
+const NOT_A_FILE = Symbol('a link or a folder named version.txt');
 const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release', release], env = {}, there = `seen ${network}` } = {}) => {
   const shim = join(tmp, 'shim');
   const log = join(tmp, 'calls.log');
@@ -72,7 +74,10 @@ const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release'
   };
   shimOf('pnpm', 'case "$1" in audit) echo "(shim) pnpm audit answers 0"; exit 0;; esac\necho "(shim) pnpm $* was not expected for a release"; exit 1');
   // The source folder rsync is asked to upload is kept. Asked for the server's version.txt, it gives what the case says.
-  const read = there === null ? 'echo "rsync: (shim) nothing to read" >&2; exit 23' : `for a in "$@"; do last="$a"; done; printf '%s\\n' '${there}' > "$last"; exit 0`;
+  const read =
+    there === null ? 'echo "rsync: (shim) nothing to read" >&2; exit 23'
+    : there === NOT_A_FILE ? 'exit 0'
+    : `for a in "$@"; do last="$a"; done; printf '%s\\n' '${there}' > "$last"; exit 0`;
   shimOf('rsync', `echo "RSYNC_RSH $RSYNC_RSH" >> "${log}"\ncase "$*" in *:version.txt*) ${read};; esac\nfor a in "$@"; do case "$a" in */) [ -d "$a" ] && { rm -rf "${shipped}"; cp -R "$a" "${shipped}"; };; esac; done\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf('curl', `case "$*" in *accounts/*codeHash*) printf '%s' '${answer}'; exit 0;; *http_code*) printf 200;; *version.txt) cat "${shipped}/version.txt";; esac\nexit 0`);
@@ -230,12 +235,17 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
       assert.ok(!r.uploaded, r.calls.join('\n'));
     });
   }
-  withRelease('refuses when the folder the key reaches cannot be read, and uploads nothing', {}, (setup) => {
-    const r = deploy(setup, 'devnet', { there: null });
-    assert.notEqual(r.status, 0);
-    assert.match(r.out, /REFUSING: could not read version\.txt through the devnet key/);
-    assert.ok(!r.uploaded);
-  });
+  for (const [what, there] of [['cannot be read', null], ['holds a link or a folder named version.txt', NOT_A_FILE]]) {
+    withRelease(`refuses when the folder the key reaches ${what}, uploads nothing and leaves no temporary folder`, {}, (setup) => {
+      const tmpdir = join(setup.tmp, 'tmpdir');
+      mkdirSync(tmpdir);
+      const r = deploy(setup, 'devnet', { there, env: { TMPDIR: tmpdir } });
+      assert.notEqual(r.status, 0);
+      assert.match(r.out, /REFUSING: could not read version\.txt through the devnet key/);
+      assert.ok(!r.uploaded);
+      assert.deepEqual(readdirSync(tmpdir).filter((name) => name.startsWith('mvxvest-there-')), []);
+    });
+  }
   withRelease('refuses a key named by a relative path, before any work', {}, (setup) => {
     const r = deploy(setup, 'devnet', { env: { DEPLOY_KEY_DEVNET: 'key-devnet' } });
     assert.notEqual(r.status, 0);
