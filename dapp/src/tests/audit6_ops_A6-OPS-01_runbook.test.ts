@@ -33,4 +33,13 @@ describe('audit 6, OPS-01: the incident runbook and the folder check', () => {
     // the file goes back as the account that owns the folder
     expect(rotate).toMatch(/sudo -u mvxvest/);
   });
+
+  it('removes the name before writing it, so a link left there is not followed', () => {
+    // A key bound with rrsync can leave version.txt as a symbolic link, to
+    // the other site's index.html for example; tee would write through it.
+    const removed = rotate.indexOf('sudo -u mvxvest rm -f');
+    const written = rotate.indexOf('sudo -u mvxvest tee');
+    expect(removed).toBeGreaterThan(-1);
+    expect(written).toBeGreaterThan(removed);
+  });
 });
