@@ -15,7 +15,7 @@ The rule of every round: a finding is a test that fails on the audited code; exa
 **Bottom line:**
 - **Nobody can take funds.** No reviewer found a way to move locked value anywhere a vesting's terms and keys do not send it. Mainnet's books, read again from raw storage, match to the last unit. A clean reproducible build gives the exact code hash both networks run.
 - **One Critical, A6-SGN-02: the box on Create could show other addresses than the ones the site built.** A crafted file could make the box show lines to two addresses while the vestings went to two others: a bare carriage return, invisible characters or a long run of spaces made the box and the importer read different lines. Creating needs the creator to paste that file and sign. Fixed: the site reads exactly the lines the box shows and lists every address and amount in a table under the box and in the review.
-- **Four High.** The guides' Ledger check rested on a wrong figure for the Nano S Plus and Nano X (A6-SGN-01). The site said who controls the contract from constants and never asked the chain (A6-FRK-01). One crafted lockfile line could make a frozen install fetch a package from any address (A6-RED-01). All three are fixed. The fourth, A6-OPS-01, is about the web server and is the owner's to change; its details follow once it is done.
+- **Four High.** The guides' Ledger check rested on a wrong figure for the Nano S Plus and Nano X (A6-SGN-01). The site said who controls the contract from constants and never asked the chain (A6-FRK-01). One crafted lockfile line could make a frozen install fetch a package from any address (A6-RED-01). All three are fixed. The fourth, A6-OPS-01, was about the web server's accounts; the owner changed the server on 8 Dec 2026.
 - **A protocol change broke the owners' upgrade.** Since MultiversX's VM hardening on 3 December, the multisig's perform of an upgrade needs about 85M gas; the tools' 26.3M would fail (A6-PRO-01). No upgrade was attempted. The tools now count the new charge, rehearsed on devnet.
 - **The contract is unchanged.** One Low finding in it (A6-FND-02) waits for the next contract upgrade.
 
@@ -68,13 +68,13 @@ The rule of every round: a finding is a test that fails on the audited code; exa
 | A6-RED-01 | High | A lockfile entry with its own download address passed a frozen install and every gate. | Refused before the install, in CI and in `deploy.sh`. |
 | A6-RED-07 | Medium | A file changed in `node_modules` or in pnpm's store shipped under the commit's name. | A forced install and `pnpm store status` before the build. |
 | A6-OPS-03 | Medium | CI's status could never be posted for a pull request from a fork. | Found by commit and repository among the open pull requests. |
-| A6-OPS-01 | High | About the web server's accounts. | Open: the owner's change on the server. Details follow once it is done. |
+| A6-OPS-01 | High | The account that deploys the server's other sites could write both mvxvest sites' folders: whoever held one of its keys could replace mvxvest.io. | Changed on the server on 8 Dec 2026. mvxvest uploads as an account of its own, with one key per site that can only use rsync on that site's folder (`rrsync`), in a folder the shared account cannot write. `deploy.sh` reads the folder's `version.txt` through the key and refuses the other network's (`scripts/release/tests/deploy.test.mjs`). The checker found both sites byte for byte the signed v0.2.1 before and after the old folders were moved away. |
 | A6-WEB-01, A6-OPS-04 | Low | The dependency gate was red since 1 December and nothing said so. | Patched; a daily check. |
 | A6-OPS-05, A6-OPS-06 | Low | `deploy.sh` shipped what changed while it ran and the target of a tracked symbolic link. | Its gates run again after the build; links are refused. |
 | A6-OPS-07 | Low | The secret scan did not know MultiversX wallet files. | It does. |
 | A6-OPS-08 | Low | What steers the AI review could be added without a hand check. | Checked by hand. |
 | A6-WEB-02, A6-WEB-03, A6-OPS-09 | Low | After a bad hour on the server, a service worker or a cached `/theme.js` could outlive the clean deploy. | `worker-src 'none'`, `/theme.js` revalidated, a runbook step that makes browsers drop what they kept. |
-| A6-RED-06 | Low | The pictures keys show are files on the site's server. | Each signed release lists them and the checker compares one key of each collection; the rest is with A6-OPS-01. |
+| A6-RED-06 | Low | The pictures keys show are files on the site's server. | Each signed release lists them and the checker compares one key of each collection. Since A6-OPS-01 only mvxvest's own upload keys and the server's administrator can change them. |
 | A6-FRK-10, A6-FRK-11 | Low | The repository names no site. The collections and the contract carry no registered identity. | The owner's, in GitHub and MultiversX's registries. |
 
 ## Signed releases
