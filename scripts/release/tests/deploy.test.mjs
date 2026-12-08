@@ -252,9 +252,73 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
     assert.match(r.out, /REFUSING: name the deploy key by its full path/);
     assert.ok(!r.calls.some((c) => c.startsWith('rsync ')));
   });
-  it('the nginx file serves both sites from /srv/mvxvest, which the shared account cannot write', () => {
-    const conf = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
-    const roots = [...conf.matchAll(/\broot\s+([^;\s]+);/g)].map((m) => m[1]).filter((root) => root !== '/var/www/html');
-    assert.deepEqual(roots, ['/srv/mvxvest/mvxvest.io', '/srv/mvxvest/devnet.mvxvest.io']);
+  it('the nginx file serves both sites from /srv/mvxvest and answers the certificate challenge from /srv/mvxvest/acme', () => {
+    // The shared account cannot write /srv/mvxvest. Only root can write /srv/mvxvest/acme, so only
+    // certbot (root) answers the challenge, as mvxsafe's from /srv/mvxsafe/acme: a folder another
+    // account can write would let whoever holds one of its keys get a certificate for the site.
+    assert.deepEqual(nginxProblems(nginxFile()), []);
   });
+  // Each change below would let another account serve a site or answer its challenge, so the
+  // check must refuse every one (the independent review of PR #41 found the first ones passing).
+  const CHALLENGE = '    location /.well-known/acme-challenge/ { root /srv/mvxvest/acme; }';
+  for (const [what, change] of [
+    ['the challenge line is commented out', (conf) => conf.replace(CHALLENGE, `    # ${CHALLENGE.trim()}`)],
+    ['a regex location answers the challenge from /var/www/html', (conf) => conf.replace(CHALLENGE, `${CHALLENGE}\n    location ~ ^/\\.well-known/acme-challenge/ { root /var/www/html; }`)],
+    ['a regex location answers it with alias', (conf) => conf.replace(CHALLENGE, `${CHALLENGE}\n    location ~ ^/\\.well-known/acme-challenge/(.+)$ { alias /var/www/html/.well-known/acme-challenge/$1; }`)],
+    ['a port 80 block includes another file', (conf) => conf.replace('    listen [::]:80;', '    listen [::]:80;\n    include snippets/letsencrypt.conf;')],
+    ['www.mvxvest.io has no port 80 block', (conf) => conf.replace('server_name mvxvest.io www.mvxvest.io;', 'server_name mvxvest.io;')],
+    ['a 443 block answers the challenge from /var/www/html', (conf) => conf.replace('    root /srv/mvxvest/mvxvest.io;', '    root /srv/mvxvest/mvxvest.io;\n    location /.well-known/acme-challenge/ {root /var/www/html;}')],
+    ['a site location reads another folder', (conf) => conf.replace('location ^~ /nft/ {', 'location ^~ /nft/ { root /var/www/mvxvest.io;')],
+    ['the challenge goes back to /var/www/html', (conf) => conf.replaceAll('root /srv/mvxvest/acme;', 'root /var/www/html;')],
+    ['a site is served from /var/www', (conf) => conf.replace('root /srv/mvxvest/devnet.mvxvest.io;', 'root /var/www/devnet.mvxvest.io;')],
+  ]) {
+    it(`the nginx check refuses a file where ${what}`, () => {
+      const changed = change(nginxFile());
+      assert.notEqual(changed, nginxFile(), 'the change applies to the file');
+      assert.notDeepEqual(nginxProblems(changed), []);
+    });
+  }
 });
+
+const nginxFile = () => readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+
+// What in the nginx file would let an account other than root serve the sites or answer their
+// certificate challenge; empty when the file is sound. It reads the file as nginx does: comments
+// dropped, every root and alias wherever it stands, each server block on its own.
+function nginxProblems(conf) {
+  const text = conf.replace(/(^|[\s;{}])#[^\n]*/g, '$1');
+  const problems = [];
+  const folders = [...text.matchAll(/(?:^|[\s;{])(root|alias)\s+([^;\s]+)\s*;/g)].map((m) => `${m[1]} ${m[2]}`);
+  const sound = ['root /srv/mvxvest/mvxvest.io', 'root /srv/mvxvest/devnet.mvxvest.io', 'root /srv/mvxvest/acme', 'root /srv/mvxvest/acme'];
+  if (folders.join(', ') !== sound.join(', ')) problems.push(`folders: ${folders.join(', ')}`);
+  // Let's Encrypt asks on port 80: every host has a block there that holds only the challenge
+  // from /srv/mvxvest/acme and the redirect to HTTPS.
+  const challenge = /location\s+\/\.well-known\/acme-challenge\/\s*\{\s*root\s+\/srv\/mvxvest\/acme\s*;\s*\}/;
+  const redirect = /location\s+\/\s*\{\s*return\s+301\s+https:\/\/[^;\s]+\s*;\s*\}/;
+  const hosts = new Set();
+  const onPort80 = new Set();
+  for (const block of serverBlocks(text)) {
+    const names = [...block.matchAll(/(?:^|[\s;])server_name\s+([^;]+);/g)].flatMap((m) => m[1].trim().split(/\s+/));
+    names.forEach((name) => hosts.add(name));
+    if (!/(?:^|[\s;])listen\s+(?:\[::\]:)?80\b/.test(block)) continue;
+    names.forEach((name) => onPort80.add(name));
+    if (!challenge.test(block)) problems.push(`${names.join(' ')}: no challenge from /srv/mvxvest/acme on port 80`);
+    const rest = block.replace(challenge, '').replace(redirect, '').split(';').map((statement) => statement.trim())
+      .filter((statement) => statement && !/^(listen|server_name)\s/.test(statement));
+    if (rest.length) problems.push(`${names.join(' ')}: port 80 also has ${rest.join('; ')}`);
+  }
+  for (const host of hosts) if (!onPort80.has(host)) problems.push(`${host}: no port 80 block`);
+  return problems;
+}
+
+// The bodies of the file's top-level blocks (it holds only server blocks).
+function serverBlocks(text) {
+  const blocks = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{' && depth++ === 0) start = i + 1;
+    else if (text[i] === '}' && --depth === 0) blocks.push(text.slice(start, i));
+  }
+  return blocks;
+}
