@@ -96,20 +96,25 @@ function runDeploy(work, { network = 'devnet', audit = 0, live, env = {} } = {})
     `case "$1 $2 $3" in "install"*) echo "(shim) pnpm install skipped: node_modules is the linked, locked tree"; exit 0;; "-s exec jest"*) echo "(shim) jest skipped"; exit 0;; "audit"*) echo "(shim) pnpm audit answers ${audit}"; exit ${audit};; esac\n` +
       `exec "${realPnpm}" "$@"`
   );
-  shimOf('rsync', 'exit 0');
+  // Asked for the server's version.txt (the folder the key reaches), it holds this network's site.
+  shimOf('rsync', `case "$*" in *:version.txt*) for a in "$@"; do last="$a"; done; printf '%s\\n' 'seen ${network}' > "$last";; esac\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf(
     'curl',
     `case "$*" in *accounts/*codeHash*) ${answer ? `printf '%s' '${answer}'; exit 0` : 'exit 22'};; *http_code*) printf 200;; *version.txt) cat "${join(work, 'dapp', 'build', 'version.txt')}";; esac\nexit 0`
   );
+  // Each site's own deploy key (A6-OPS-01): a stand-in file, never read, since ssh is a stand-in.
+  const key = join(shim, '..', 'deploy-key');
+  writeFileSync(key, 'a stand-in key, never read\n');
   const run = spawnSync('bash', ['deploy.sh', network], {
     cwd: join(work, 'dapp'),
-    env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, ...env },
+    env: { ...process.env, DEPLOY_KEY_DEVNET: key, DEPLOY_KEY_MAINNET: key, PATH: `${shim}:${process.env.PATH}`, ...env },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
-  const rsync = calls.find((c) => c.startsWith('rsync ')) || '';
+  // The upload, not the read of the server's version.txt before it.
+  const rsync = calls.find((c) => c.startsWith('rsync ') && !c.includes(':version.txt')) || '';
   const said = (run.stdout + run.stderr)
     .split('\n')
     .filter((l) => /^(REFUSING|Building|build\/|Shipping|Live:|The |\(shim\))/.test(l));
@@ -119,7 +124,8 @@ function runDeploy(work, { network = 'devnet', audit = 0, live, env = {} } = {})
     calls,
     rsync,
     refusal: said.filter((l) => l.startsWith('REFUSING')).join(' '),
-    shipped: /^rsync .*build\/ .*web@.*\/var\/www\//.test(rsync),
+    // The account alone: the server binds each key to its site's folder (A6-OPS-01).
+    shipped: /^rsync .*build\/ mvxvest@[^ ]+:$/.test(rsync),
     audited: calls.some((c) => /^pnpm audit --prod --audit-level=high/.test(c)),
     readHash: calls.some((c) => /^curl .*accounts\/erd1.*codeHash/.test(c))
   };

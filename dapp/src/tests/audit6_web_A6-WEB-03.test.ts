@@ -45,7 +45,7 @@ const index = readFileSync(join(root, 'dapp/index.html'), 'utf8');
 /** The server blocks that serve the app (they have a root). */
 const appBlocks = nginx
   .split(/^server \{$/m)
-  .filter((block) => /^\s*root \/var\/www\//m.test(block));
+  .filter((block) => /^\s*root \/srv\/mvxvest\//m.test(block));
 const blockOf = (host: string) =>
   appBlocks.find((block) => block.includes(`server_name ${host};`)) ?? '';
 

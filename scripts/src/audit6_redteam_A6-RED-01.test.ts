@@ -107,9 +107,12 @@ function deploy(change?: (work: string) => void) {
     // Installs nothing; the audit refuses, so deploy.sh stops there and builds nothing.
     standIn("pnpm", 'case "$1" in install) exit 0;; audit) exit 1;; esac\necho "(stand-in) pnpm $* was not expected" >&2\nexit 97');
     for (const name of ["rsync", "ssh", "curl"]) standIn(name, "exit 0");
+    // The devnet site's own deploy key (A6-OPS-01): a stand-in file, never read, since ssh is a stand-in.
+    const key = join(shim, "..", "deploy-key");
+    writeFileSync(key, "a stand-in key, never read\n");
     const run = spawnSync("bash", ["deploy.sh", "devnet"], {
       cwd: join(work, "dapp"),
-      env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+      env: { ...process.env, DEPLOY_KEY_DEVNET: key, PATH: `${shim}:${process.env.PATH}` },
       encoding: "utf8",
     });
     const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];

@@ -76,7 +76,8 @@ class DeployScript(unittest.TestCase):
         after = DEPLOY_SH[DEPLOY_SH.index("rsync -a --delete"):]
         self.assertIn("version.txt", after)
         # Against the folder that was uploaded: build/ or a signed release's copy (docs/RELEASING.md).
-        self.assertIn('rsync -a --delete --delay-updates --delete-delay "$BUILD/"', after)
+        # Into the folder the site's own key is bound to on the server (A6-OPS-01).
+        self.assertIn('rsync -a --delete --delay-updates --delete-delay --chmod=D755,F644 "$BUILD/" "$REMOTE:"', after)
         self.assertIn('[ "$live" = "$(cat "$BUILD/version.txt")" ]', after)
         self.assertIn("BUILD=build\n", DEPLOY_SH)
 

@@ -38,7 +38,7 @@ HOSTS = ("mvxvest.io", "devnet.mvxvest.io")
 def app_block(host):
     """The server block that serves the app of this host."""
     for block in re.split(r"^server \{\n", CONF, flags=re.M)[1:]:
-        if re.search(rf"^\s*server_name {re.escape(host)};", block, re.M) and re.search(r"^\s*root /var/www/", block, re.M):
+        if re.search(rf"^\s*server_name {re.escape(host)};", block, re.M) and re.search(r"^\s*root /srv/mvxvest/", block, re.M):
             return block
     raise AssertionError(f"the nginx file has no app block for {host}")
 

@@ -130,15 +130,18 @@ function runDeploy(repo, { meanwhile = '' } = {}) {
       `esac\nexec "${realPnpm}" "$@"`
   );
   // What rsync is asked to upload is kept, so the case is judged by what would have reached the server.
-  shimOf('rsync', `for a in "$@"; do case "$a" in build/) rm -rf "${shipped}"; cp -R build "${shipped}";; esac; done\nexit 0`);
+  // Asked for the server's version.txt (the folder the key reaches), it holds the devnet site.
+  shimOf('rsync', `case "$*" in *:version.txt*) for a in "$@"; do last="$a"; done; printf '%s\\n' 'seen devnet' > "$last";; esac\nfor a in "$@"; do case "$a" in build/) rm -rf "${shipped}"; cp -R build "${shipped}";; esac; done\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf(
     'curl',
     `case "$*" in *accounts/*codeHash*) printf '%s' '${answer}'; exit 0;; *http_code*) printf 200;; *version.txt) cat "${join(work, 'dapp', 'build', 'version.txt')}";; esac\nexit 0`
   );
+  // The devnet site's own deploy key (A6-OPS-01): a stand-in file, never read, since ssh is a stand-in.
+  writeFileSync(join(tmp, 'deploy-key'), 'a stand-in key, never read\n');
   const run = spawnSync('bash', ['deploy.sh', 'devnet'], {
     cwd: join(work, 'dapp'),
-    env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+    env: { ...process.env, DEPLOY_KEY_DEVNET: join(tmp, 'deploy-key'), PATH: `${shim}:${process.env.PATH}` },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   });
@@ -146,7 +149,7 @@ function runDeploy(repo, { meanwhile = '' } = {}) {
   const said = (run.stdout + run.stderr)
     .split('\n')
     .filter((l) => /^(REFUSING|Building|build\/|Shipping|Live:|The |\(shim\))/.test(l));
-  const uploaded = calls.some((c) => /^rsync .*build\/ .*@.*:\//.test(c));
+  const uploaded = calls.some((c) => /^rsync .*build\/ [^ ]+@[^ ]+:/.test(c));
   const files = uploaded ? filesOf(shipped) : [];
   return {
     status: run.status,
