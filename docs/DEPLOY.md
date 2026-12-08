@@ -371,7 +371,7 @@ A rollback can be refused: `OLD_COMMIT=1` skips only the check for the tip of ma
 
 **If someone else wrote the web root** (a stolen deploy key, for example), a clean deploy puts the files right but not what browsers kept meanwhile: a changed script can run from their cache for up to 30 days, a service worker until it is removed.
 
-- **Rotate the deploy key** on the server and on the laptop. Then deploy both sites from the tip of main as above.
+- **Rotate the deploy keys.** Each site has its own (`~/.ssh/mvxvest_deploy_mainnet` and `~/.ssh/mvxvest_deploy_devnet`), bound on the server in the `mvxvest` account's `authorized_keys`, which is root's ([RELEASING.md](RELEASING.md) step 6). Make new ones, replace their lines on the server and remove the old ones from the laptop. Then deploy both sites from the tip of main as above.
 - **Make browsers drop what they kept**, for 30 days (the longest `expires` in `scripts/server/nginx-mvxvest.io.conf`). Send `Clear-Site-Data: "cache"` on every answer of both hosts; send `"cache", "storage"` only on requests for a service worker's script, which carry `Sec-Fetch-Dest: serviceworker`. `"storage"` on every answer would also end each visitor's wallet session at every page load. Add this to the nginx file, back up the server's copy, copy it, run `nginx -t` and reload:
 
   ```nginx
