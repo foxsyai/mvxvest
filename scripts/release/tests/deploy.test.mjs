@@ -53,9 +53,14 @@ const setUp = ({ signer, manifestCommit, tamper = () => {} } = {}) => {
   return { tmp, work, tip, release, signed };
 };
 
-const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release', release] } = {}) => {
+// Each site's own deploy key (A6-OPS-01): stand-in files, never read, since ssh is a stand-in.
+const keyOf = (tmp, network) => join(tmp, `key-${network}`);
+const REMOTE = 'mvxvest@134.209.228.52';
+
+const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release', release], env = {} } = {}) => {
   const shim = join(tmp, 'shim');
   const log = join(tmp, 'calls.log');
+  for (const net of ['devnet', 'mainnet']) if (!existsSync(keyOf(tmp, net))) writeFileSync(keyOf(tmp, net), 'a stand-in key, never read\n');
   const shipped = join(tmp, 'shipped');
   mkdirSync(shim, { recursive: true });
   const config = readFileSync(join(work, 'dapp', 'src', 'config', `config.${network === 'testnet' ? 'devnet' : network}.ts`), 'utf8');
@@ -66,18 +71,19 @@ const deploy = ({ tmp, work, release }, network, { live = 0, args = ['--release'
   };
   shimOf('pnpm', 'case "$1" in audit) echo "(shim) pnpm audit answers 0"; exit 0;; esac\necho "(shim) pnpm $* was not expected for a release"; exit 1');
   // The source folder rsync is asked to upload is kept.
-  shimOf('rsync', `for a in "$@"; do case "$a" in */) [ -d "$a" ] && { rm -rf "${shipped}"; cp -R "$a" "${shipped}"; };; esac; done\nexit 0`);
+  shimOf('rsync', `echo "RSYNC_RSH $RSYNC_RSH" >> "${log}"\nfor a in "$@"; do case "$a" in */) [ -d "$a" ] && { rm -rf "${shipped}"; cp -R "$a" "${shipped}"; };; esac; done\nexit 0`);
   shimOf('ssh', 'exit 0');
   shimOf('curl', `case "$*" in *accounts/*codeHash*) printf '%s' '${answer}'; exit 0;; *http_code*) printf 200;; *version.txt) cat "${shipped}/version.txt";; esac\nexit 0`);
   // The live check reads the real sites: here it only answers what the case says.
   shimOf('node', `case "$*" in *verify.mjs*--network*) echo "(shim) the live check answers ${live}"; exit ${live};; esac\nexec "${process.execPath}" "$@"`);
   const run = spawnSync('bash', ['deploy.sh', network, ...args], {
     cwd: join(work, 'dapp'),
-    env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+    env: { ...process.env, DEPLOY_KEY_DEVNET: keyOf(tmp, 'devnet'), DEPLOY_KEY_MAINNET: keyOf(tmp, 'mainnet'), PATH: `${shim}:${process.env.PATH}`, ...env },
     encoding: 'utf8'
   });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
-  const uploaded = calls.some((c) => /^rsync .* web@[^ ]+:\/var\/www\//.test(c));
+  // The destination is the account alone: the server binds each key to its site's folder.
+  const uploaded = calls.some((c) => c.startsWith('rsync ') && c.endsWith(` ${REMOTE}:`));
   return { status: run.status, out: run.stdout + run.stderr, calls, uploaded, shipped: uploaded && existsSync(shipped) ? hashTree(shipped) : null };
 };
 
@@ -183,5 +189,37 @@ describe('deploy.sh --release', () => {
     assert.doesNotMatch(readFileSync(join(setup.tmp, 'calls.log'), { encoding: 'utf8', flag: 'a+' }), /rsync/);
     assert.match(deploy(setup, 'devnet', { args: ['--relase', setup.release] }).out, /Unknown option --relase/);
     assert.match(deploy(setup, 'devnet', { args: ['--release', join(setup.tmp, 'nowhere')] }).out, /Name the release folder/);
+  });
+});
+
+describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)', () => {
+  for (const network of ['devnet', 'mainnet']) {
+    withRelease(`${network}: uploads as ${REMOTE} with the ${network} key alone, into the folder the server binds it to`, {}, (setup) => {
+      const r = deploy(setup, network);
+      assert.equal(r.status, 0, r.out.slice(-2000));
+      const uploads = r.calls.filter((c) => c.startsWith('rsync '));
+      assert.equal(uploads.length, 1, r.calls.join('\n'));
+      assert.ok(uploads[0].endsWith(` ${REMOTE}:`), uploads[0]);
+      assert.match(uploads[0], / --chmod=D755,F644 /);
+      assert.deepEqual(r.calls.filter((c) => c.startsWith('RSYNC_RSH ')), [`RSYNC_RSH ssh -o IdentitiesOnly=yes -o BatchMode=yes -i ${keyOf(setup.tmp, network)}`]);
+      assert.ok(!r.calls.some((c) => c.includes('web@')), 'the shared account is not used');
+    });
+  }
+  withRelease('refuses one key for both sites (DEPLOY_KEY) and uploads nothing', {}, (setup) => {
+    const r = deploy(setup, 'devnet', { env: { DEPLOY_KEY: keyOf(setup.tmp, 'devnet') } });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /REFUSING: DEPLOY_KEY is set/);
+    assert.ok(!r.calls.some((c) => c.startsWith('rsync ')));
+  });
+  withRelease("refuses when the site's own key is missing and uploads nothing", {}, (setup) => {
+    const r = deploy(setup, 'mainnet', { env: { DEPLOY_KEY_MAINNET: join(setup.tmp, 'no-such-key') } });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /REFUSING: no deploy key at /);
+    assert.ok(!r.calls.some((c) => c.startsWith('rsync ')));
+  });
+  it('the nginx file serves both sites from /srv/mvxvest, which the shared account cannot write', () => {
+    const conf = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+    const roots = [...conf.matchAll(/\broot\s+([^;\s]+);/g)].map((m) => m[1]).filter((root) => root !== '/var/www/html');
+    assert.deepEqual(roots, ['/srv/mvxvest/mvxvest.io', '/srv/mvxvest/devnet.mvxvest.io']);
   });
 });
