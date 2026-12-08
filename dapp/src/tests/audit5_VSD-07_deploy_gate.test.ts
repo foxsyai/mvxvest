@@ -98,12 +98,17 @@ const throwawayRepo = () => {
   return { repo, git };
 };
 
-const runGate = (repo: string, extraEnv: Record<string, string> = {}) =>
-  spawnSync('bash', ['-c', gate, 'gate', 'devnet'], {
+const runGate = (repo: string, extraEnv: Record<string, string> = {}) => {
+  // The devnet site's own deploy key (A6-OPS-01), checked before the gates: a
+  // stand-in file beside the throwaway repository, never read.
+  const key = join(repo, '..', 'deploy-key');
+  writeFileSync(key, 'a stand-in key, never read\n');
+  return spawnSync('bash', ['-c', gate, 'gate', 'devnet'], {
     cwd: repo,
-    env: { ...env, ...extraEnv },
+    env: { ...env, DEPLOY_KEY_DEVNET: key, ...extraEnv },
     encoding: 'utf8'
   });
+};
 
 describe('VSD-07, control (passes today)', () => {
   test('a clean checkout at the tip of origin/main passes the gate', () => {

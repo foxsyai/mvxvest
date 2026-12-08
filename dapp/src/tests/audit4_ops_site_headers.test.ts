@@ -23,7 +23,7 @@ const nginx = readFileSync(
 /** The server blocks that serve the app (they have a root). */
 const appBlocks = nginx
   .split(/^server \{$/m)
-  .filter((block) => /^\s*root \/var\/www\//m.test(block));
+  .filter((block) => /^\s*root \/srv\/mvxvest\//m.test(block));
 
 it('serves the app from two hosts', () => {
   expect(appBlocks.map((b) => /server_name (\S+);/.exec(b)?.[1])).toEqual([

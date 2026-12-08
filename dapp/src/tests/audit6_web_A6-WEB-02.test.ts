@@ -30,7 +30,7 @@ const nginx = readFileSync(
 /** The server blocks that serve the app (they have a root). */
 const appBlocks = nginx
   .split(/^server \{$/m)
-  .filter((block) => /^\s*root \/var\/www\//m.test(block));
+  .filter((block) => /^\s*root \/srv\/mvxvest\//m.test(block));
 
 /** A block's policy, as directive name to its sources. */
 const policyOf = (block: string) => {
