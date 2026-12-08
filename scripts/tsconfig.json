@@ -10,7 +10,9 @@
     // The devnet helpers (csv120.ts, fund-demo.ts, v2-batches.ts) import the
     // dApp's own modules by their .ts path; those modules import sdk-core:
     // one copy for every file, the scripts' (tsx follows the same mapping),
-    // so its classes are one type and not two.
+    // so its classes are one type and not two. The dApp itself stays on
+    // sdk-core 15 until sdk-dapp accepts 16, so here its modules run on 16:
+    // src/sdk_core_16.test.ts checks they build the same transactions.
     "allowImportingTsExtensions": true,
     "paths": {
       "@multiversx/sdk-core": ["./node_modules/@multiversx/sdk-core"]
