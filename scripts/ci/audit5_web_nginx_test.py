@@ -66,7 +66,8 @@ def blocks():
 
 def app_block(host):
     for name, text in blocks():
-        if name == host and re.search(r"^\s*root /var/www/", text, re.M):
+        # The block that serves the site: its root is the site's own folder (A6-OPS-01).
+        if name == host and re.search(r"^\s*root /srv/mvxvest/", text, re.M):
             return text
     raise AssertionError(f"no app block for {host}")
 
@@ -91,7 +92,7 @@ def csp_of(text):
 
 class Policy(unittest.TestCase):
     def test_two_app_hosts(self):
-        names = [n for n, t in blocks() if re.search(r"^\s*root /var/www/", t, re.M)]
+        names = [n for n, t in blocks() if re.search(r"^\s*root /srv/mvxvest/", t, re.M)]
         self.assertEqual(names, ["mvxvest.io", "devnet.mvxvest.io"])
 
     def test_headers_always_and_present(self):

@@ -191,6 +191,12 @@ wins: a release that only a key it does not name signed fails.
    and uploads those with `release.json` and its signatures beside them. Nothing is installed and nothing
    is built. Last, it checks the live site against the release. If that fails it exits 1: do not publish
    the release until the site matches.
+
+   Each site has its own deploy key, `~/.ssh/mvxvest_deploy_devnet` and `~/.ssh/mvxvest_deploy_mainnet`
+   (`DEPLOY_KEY_DEVNET` and `DEPLOY_KEY_MAINNET` name others). The server lets each one do a single thing:
+   receive an rsync into its own site's folder, as the account `mvxvest` (sixth audit, A6-OPS-01). The
+   upload asks no questions, so a key with a passphrase goes into the agent first, on its own line:
+   `ssh-add -t 900 ~/.ssh/mvxvest_deploy_devnet`.
 7. **Publish**, only when both live checks passed:
 
    ```sh
