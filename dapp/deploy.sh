@@ -17,8 +17,8 @@
 # store: scripts/src/audit6_redteam_A6-RED-01.test.ts and A6-RED-07.test.ts.
 #
 # The droplet serves about ten other sites from the same nginx. Since 8 Dec 2026
-# mvxvest has its own account there, `mvxvest`, which can do one thing: receive
-# an rsync into one folder (sixth audit, A6-OPS-01; as mvxsafe since 6 Dec). Its
+# mvxvest has its own account there, `mvxvest`, which can do one thing: run
+# rsync on one folder (sixth audit, A6-OPS-01; as mvxsafe since 6 Dec). Its
 # two keys are each bound by `restrict,command="rrsync <folder>"` to one site:
 # mvxvest.io is /srv/mvxvest/mvxvest.io, devnet.mvxvest.io is
 # /srv/mvxvest/devnet.mvxvest.io. /srv/mvxvest is root's, so the shared `web`
@@ -240,7 +240,8 @@ esac
 # key file named for the other site, or two keys swapped on the server, stops
 # here rather than after a --delete (independent review of #38).
 there="$(mktemp -d "${TMPDIR:-/tmp}/mvxvest-there-XXXXXX")"
-if ! rsync -q "$REMOTE:version.txt" "$there/version.txt" 2>/dev/null; then
+# rsync skips a link or a folder of that name without an error and writes nothing.
+if ! rsync -q "$REMOTE:version.txt" "$there/version.txt" 2>/dev/null || [ ! -f "$there/version.txt" ]; then
   rm -rf "$there"; echo "REFUSING: could not read version.txt through the $NETWORK key ($KEY): nothing was uploaded."; exit 1
 fi
 seen="$(cat "$there/version.txt")"; rm -rf "$there"
