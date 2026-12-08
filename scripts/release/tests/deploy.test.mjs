@@ -254,7 +254,14 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
   });
   it('the nginx file serves both sites from /srv/mvxvest, which the shared account cannot write', () => {
     const conf = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
-    const roots = [...conf.matchAll(/\broot\s+([^;\s]+);/g)].map((m) => m[1]).filter((root) => root !== '/var/www/html');
+    const roots = [...conf.matchAll(/^\s*root\s+([^;\s]+);/gm)].map((m) => m[1]);
     assert.deepEqual(roots, ['/srv/mvxvest/mvxvest.io', '/srv/mvxvest/devnet.mvxvest.io']);
+  });
+  it('answers the certificate challenge from /srv/mvxvest/acme, which only root can write', () => {
+    // A folder the shared account can write would let whoever holds one of its keys pass the
+    // challenge and get a certificate for the site; mvxsafe answers from /srv/mvxsafe/acme.
+    const conf = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+    const challenge = [...conf.matchAll(/location \/\.well-known\/acme-challenge\/ \{ root ([^;\s]+); \}/g)].map((m) => m[1]);
+    assert.deepEqual(challenge, ['/srv/mvxvest/acme', '/srv/mvxvest/acme']);
   });
 });
