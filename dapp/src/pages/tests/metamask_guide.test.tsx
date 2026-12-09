@@ -17,8 +17,12 @@
 // - Seen in MetaMask 13.60 with the Snap on devnet (7 Dec 2026): the Data box
 //   of one key is folded after four lines, and the end of the contract only
 //   shows after "more". Its Fee line prices all the gas at the full rate:
-//   0.0057 EGLD for a claim the network charged 0.00033 for. And MetaMask with
-//   a guarded account is untried, so the guide does not say it works.
+//   0.0057 EGLD for a claim the network charged 0.00033 for.
+// - MetaMask with a guarded account works (devnet, 8 and 9 Dec 2026): after
+//   MetaMask signs, the network's MultiversX web wallet (wallet.multiversx.com
+//   on mainnet, devnet-wallet.multiversx.com on devnet) opens for the code, so
+//   the guide names that page and its address bar as the check
+//   (metamask_guarded_account_guide.test.ts).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,6 +47,12 @@ const snapHost = new URL(
   fallbackNetworkConfigurations[
     String(environment) as keyof typeof fallbackNetworkConfigurations
   ].iframeWalletAddress!
+).host;
+
+const walletHost = new URL(
+  fallbackNetworkConfigurations[
+    String(environment) as keyof typeof fallbackNetworkConfigurations
+  ].walletAddress
 ).host;
 
 const guideText = async () => {
@@ -103,10 +113,18 @@ describe('How it works, with MetaMask offered', () => {
     );
   });
 
-  it('does not say MetaMask works with guarded accounts, which nobody tried', async () => {
+  it('says the other wallets work with guarded accounts', async () => {
     const text = await guideText();
-    expect(text).not.toMatch(/MetaMask[^.]*guarded accounts included/);
     expect(text).toMatch(/guarded accounts included/);
+  });
+
+  it(`names this network's web wallet (${walletHost}) for the code of a guarded account`, async () => {
+    const text = await guideText();
+    expect(text).toMatch(/A guarded account works with MetaMask as well/);
+    expect(text).toContain(`opens in a new window at ${walletHost},`);
+    expect(text).toMatch(
+      /Check that address in its address bar before you type the code/
+    );
   });
 
   it('keeps the site address as the check for several keys and creating a vesting in MetaMask', async () => {
