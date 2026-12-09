@@ -41,7 +41,9 @@ describe('MetaMask with a guarded account', () => {
     expect(guide).toMatch(
       /const WALLET_HOST = new URL\( \( fallbackNetworkConfigurations\[ String\(environment\) as keyof typeof fallbackNetworkConfigurations \] \?\? fallbackNetworkConfigurations\.mainnet \)\.walletAddress \)\.host;/
     );
-    expect(step).toMatch(/opens in a new window at \{WALLET_HOST\},/);
+    expect(step).toMatch(
+      /opens in a new window at(?:\{' '\})? \{WALLET_HOST\},/
+    );
     expect(step).toMatch(
       /Check that address in its address bar before you type the code/
     );

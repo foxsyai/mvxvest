@@ -263,6 +263,20 @@ const SNAP_HOST = new URL(
 ).host;
 
 /**
+ * The page that asks for a guarded account's code after MetaMask signs: the
+ * MultiversX web wallet of this network (wallet.multiversx.com on mainnet,
+ * devnet-wallet.multiversx.com on devnet), which sdk-dapp opens at the
+ * network's walletAddress (metamask_guarded_account_guide.test.ts pins it).
+ */
+const WALLET_HOST = new URL(
+  (
+    fallbackNetworkConfigurations[
+      String(environment) as keyof typeof fallbackNetworkConfigurations
+    ] ?? fallbackNetworkConfigurations.mainnet
+  ).walletAddress
+).host;
+
+/**
  * The identifiers to compare against: a clone of the site, or a key from a
  * look-alike collection, differs in at least one of them (red team RT8). The
  * collections and the owner's quorum and signers are the chain's (sixth
@@ -418,10 +432,11 @@ export const Guide = () => (
         on a computer. MetaMask&apos;s sign-in window names the Snap&apos;s
         page, {SNAP_HOST}, not mvxvest.io: the address bar is what shows the
         real site. A guarded account works with MetaMask as well. MetaMask signs
-        once; then the MultiversX web wallet opens in a new window, shows the
-        transaction and asks for the code from your authenticator app, without a
-        sign-in of its own. If the browser blocks that window, the page offers
-        to continue to it.
+        once; then the MultiversX web wallet opens in a new window at{' '}
+        {WALLET_HOST}, shows the transaction and asks for the code from your
+        authenticator app, without a sign-in of its own. Check that address in
+        its address bar before you type the code. If the browser blocks that
+        window, the page offers to continue to it.
       </p>
       <Shot
         src='05-connect'
