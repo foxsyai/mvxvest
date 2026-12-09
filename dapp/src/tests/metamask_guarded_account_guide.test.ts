@@ -13,7 +13,9 @@ const root = join(__dirname, '../../..');
 const flat = (text: string) => text.replace(/\s+/g, ' ');
 
 describe('MetaMask with a guarded account', () => {
-  const guide = flat(readFileSync(join(root, 'dapp/src/pages/Guide.tsx'), 'utf8'));
+  const guide = flat(
+    readFileSync(join(root, 'dapp/src/pages/Guide.tsx'), 'utf8')
+  );
   const step = guide.slice(
     guide.indexOf("title='Connect your wallet'"),
     guide.indexOf("title='Choose the token'")
@@ -36,7 +38,11 @@ describe('MetaMask with a guarded account', () => {
 
   it('the backlog no longer lists it as not tried', () => {
     const backlog = readFileSync(join(root, 'docs/BACKLOG.md'), 'utf8');
-    expect(backlog).not.toMatch(/\*\*Not tried:\*\* MetaMask with a guarded account/);
-    expect(backlog).toMatch(/~~\*\*MetaMask with a guarded account:\*\*~~ Works/);
+    expect(backlog).not.toMatch(
+      /\*\*Not tried:\*\* MetaMask with a guarded account/
+    );
+    expect(backlog).toMatch(
+      /~~\*\*MetaMask with a guarded account:\*\*~~ Works/
+    );
   });
 });

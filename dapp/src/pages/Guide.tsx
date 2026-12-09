@@ -417,7 +417,11 @@ export const Guide = () => (
         guarded accounts included. MetaMask with the MultiversX Snap works too,
         on a computer. MetaMask&apos;s sign-in window names the Snap&apos;s
         page, {SNAP_HOST}, not mvxvest.io: the address bar is what shows the
-        real site.
+        real site. A guarded account works with MetaMask as well. MetaMask signs
+        once; then the MultiversX web wallet opens in a new window, shows the
+        transaction and asks for the code from your authenticator app, without a
+        sign-in of its own. If the browser blocks that window, the page offers
+        to continue to it.
       </p>
       <Shot
         src='05-connect'
