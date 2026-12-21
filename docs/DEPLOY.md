@@ -345,7 +345,7 @@ Storage layout must stay compatible: never reuse the old storage name
 
 ## The site
 
-`dapp/deploy.sh mainnet` or `devnet` ships the tip of origin/main and nothing else. It refuses an older commit (`OLD_COMMIT=1` ships one on purpose, for a rollback), changed files, files git ignores and files hidden from git status. It refuses a high advisory in `pnpm audit`, a development build and a site whose `contractCodeHashes` do not list the hash the network runs. It uploads all files at once.
+`dapp/deploy.sh mainnet` or `devnet` ships the tip of origin/main and nothing else. It refuses an older commit (`OLD_COMMIT=1` ships one on purpose, for a rollback), changed files, files git ignores and files hidden from git status. It refuses a high advisory in `pnpm audit`, a development build and a site whose `contractCodeHashes` do not list the hash the network runs. It uploads all files at once, then deletes whatever else is in the web root, also in the `.~tmp~` folders rsync itself leaves alone.
 
 `dapp/deploy.sh mainnet --release <folder>` ships a signed release instead ([RELEASING.md](RELEASING.md)): the same gates, then the signature and every file checked against the release, no install and no build; after the upload the live site is checked against the release. A plain deploy says that it is not a signed release: from then on the check of the site fails until a release covers it ([RELEASING.md](RELEASING.md#incidents)).
 

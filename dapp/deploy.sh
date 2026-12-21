@@ -255,6 +255,11 @@ echo "Shipping to $REMOTE, into the $NETWORK site's folder (its key's) ..."
 # site during the upload (OPZ-01).
 # The files' modes are set here, not taken from this machine.
 rsync -a --delete --delay-updates --delete-delay --chmod=D755,F644 "$BUILD/" "$REMOTE:"
+# With --delay-updates rsync never deletes a folder named .~tmp~, so what someone
+# left in one stayed on the real address through every clean deploy. The same
+# again without it, into the same folder (":." is ":" to rsync): everything is up
+# to date, so this only deletes.
+rsync -a --delete --delete-delay --chmod=D755,F644 "$BUILD/" "$REMOTE:."
 
 # If the site is ever behind a password again (it was during the private
 # beta, 12 to 13 Oct 2026), pass it as MVXVEST_BETA_AUTH=user:password.
