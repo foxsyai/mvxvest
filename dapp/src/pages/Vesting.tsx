@@ -197,16 +197,18 @@ const VestingView = () => {
   );
   // The figures go on following the chain while the page stays open: a buyer
   // reads it right before paying, while a seller may have claimed meanwhile
-  // (sixth audit, A6-RED-05). The vesting, who holds its keys and
-  // whether the contract holds what it owes (eighth audit, nr 6) are asked
-  // anew; the history comes through the cache. Not while a signing panel is
-  // open: what it is about to sign must not change under it.
+  // (sixth audit, A6-RED-05). The vesting, who holds its keys,
+  // whether the contract holds what it owes and what the issuer has done to
+  // the token (eighth audit, nr 6 and 8) are asked anew; the history comes
+  // through the cache. Not while a signing panel is open: what it is about to
+  // sign must not change under it.
   const collections = data.data?.collections;
   useReread(
     () => {
       data.reload();
       history.reload();
       rereadDeficit();
+      token.reload();
     },
     v && collections
       ? [
@@ -215,7 +217,8 @@ const VestingView = () => {
           v.cancelNonce
             ? `/nfts/${keyId(collections.cancel, v.cancelNonce)}`
             : '',
-          `getDeficit:${JSON.stringify([v.token])}`
+          `getDeficit:${JSON.stringify([v.token])}`,
+          `/tokens/${v.token}`
         ]
       : [],
     action !== null

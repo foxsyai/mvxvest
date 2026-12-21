@@ -103,11 +103,17 @@ const aMinuteLater = async () => {
   await settle();
 };
 
+// One clock for the file: the queue of chain/network keeps time across tests.
+beforeAll(() => {
+  jest.useFakeTimers({ now: (T + 200) * 1000 });
+});
+afterAll(() => {
+  jest.useRealTimers();
+});
 beforeEach(async () => {
   mockChain.deficit = 0n;
   mockChain.deficitReads = 0;
   mockChain.token = {};
-  jest.useFakeTimers({ now: (T + 200) * 1000 });
   global.fetch = jest.fn(async (url: string) => ({
     ok: true,
     status: 200,
@@ -133,7 +139,6 @@ beforeEach(async () => {
   expect(screen.getByText('Keys and people')).toBeTruthy();
   expect(mockChain.deficitReads).toBe(1);
 });
-afterEach(() => jest.useRealTimers());
 
 describe('nr 6: the contract runs short while the page is open', () => {
   it('is said at the next reading, not only after a reload', async () => {
@@ -141,5 +146,21 @@ describe('nr 6: the contract runs short while the page is open', () => {
     mockChain.deficit = 1_000n;
     await aMinuteLater();
     expect(page()).toMatch(/no longer holds all it owes of FOXSY/);
+  });
+});
+
+describe('nr 8: the issuer acts on the token while the page is open', () => {
+  it('a pause is said at the next reading', async () => {
+    expect(page()).not.toMatch(/is paused by its issuer/);
+    mockChain.token = { isPaused: true };
+    await aMinuteLater();
+    expect(page()).toMatch(/FOXSY is paused by its issuer/);
+  });
+
+  it('so is a transfer role', async () => {
+    expect(page()).not.toMatch(/has a transfer role set/);
+    mockChain.token = { roles: [{ roles: ['ESDTTransferRole'] }] };
+    await aMinuteLater();
+    expect(page()).toMatch(/FOXSY has a transfer role set/);
   });
 });
