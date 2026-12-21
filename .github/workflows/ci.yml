@@ -285,6 +285,7 @@ jobs:
           python3 scripts/ci/run_base_change_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-04_scheduled_audit_test.py
           python3 scripts/ci/daily_failure_issue_test.py
+          python3 scripts/ci/daily_checks_hang_test.py
           python3 scripts/ci/ci_minutes_setting_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-08_review_steering_test.py
           python3 scripts/ci/review_workflow_test.py
