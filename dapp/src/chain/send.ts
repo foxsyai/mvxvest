@@ -489,6 +489,27 @@ interface Built {
 }
 
 /**
+ * What a transaction asks, copied before the wallet sees it: a provider gets
+ * the Transaction objects themselves, and one that changed them in place would
+ * make its answer equal to them (eighth audit, open point 4).
+ */
+interface Asked {
+  sender: string;
+  receiver: string;
+  value: bigint;
+  data: Uint8Array;
+  chainID: string;
+}
+
+const askedOf = (transaction: Transaction): Asked => ({
+  sender: transaction.sender.toBech32(),
+  receiver: transaction.receiver.toBech32(),
+  value: BigInt(transaction.value),
+  data: Uint8Array.from(transaction.data),
+  chainID: String(transaction.chainID)
+});
+
+/**
  * What the wallet's answer changed in what was asked, in words; null when
  * nothing. A wallet signs: it adds the signature, may set the version and
  * options a Ledger signs with and the guardian with its signature. Who sends,
@@ -502,11 +523,7 @@ interface Built {
  * sdk-dapp's panel can offer (gasPriceCeiling). MetaMask's answer comes
  * through the Snap's page, another site's, which made these worth pinning.
  */
-const answerProblem = (
-  asked: Transaction[],
-  answer: unknown[],
-  built: Built
-) => {
+const answerProblem = (asked: Asked[], answer: unknown[], built: Built) => {
   if (answer.length !== asked.length)
     return `${answer.length} transaction${answer.length === 1 ? '' : 's'} where ${asked.length} ${asked.length === 1 ? 'was' : 'were'} asked`;
   for (const [index, mine] of asked.entries()) {
@@ -519,9 +536,9 @@ const answerProblem = (
         `${which} with ${what} than the one shown`;
       const gasLimit = BigInt(theirs.gasLimit);
       changed =
-        theirs.sender.toBech32() !== mine.sender.toBech32()
+        theirs.sender.toBech32() !== mine.sender
           ? other('another sender')
-          : theirs.receiver.toBech32() !== mine.receiver.toBech32()
+          : theirs.receiver.toBech32() !== mine.receiver
             ? other('another receiver')
             : BigInt(theirs.value) !== mine.value
               ? other('another amount')
@@ -530,7 +547,7 @@ const answerProblem = (
                     Buffer.from(mine.data)
                   ) !== 0
                 ? other('other data')
-                : String(theirs.chainID) !== String(mine.chainID)
+                : String(theirs.chainID) !== mine.chainID
                   ? other('another chain')
                   : BigInt(theirs.nonce) !== built.nonces[index]
                     ? `${which} at another nonce than the one asked`
@@ -567,6 +584,7 @@ export const send = async (
   const manager = TransactionManager.getInstance();
   const gasLimits = transactions.map(({ gasLimit }) => BigInt(gasLimit));
   const gasPrices = transactions.map(({ gasPrice }) => BigInt(gasPrice));
+  const asked = transactions.map(askedOf);
   const signed = (await provider.signTransactions(transactions)) ?? [];
   // sdk-dapp set the nonces on these before the wallet saw them
   // (computeNonces): they are the ones the wallet was asked to sign.
@@ -576,7 +594,7 @@ export const send = async (
   // (main audit D3).
   if (signed.length === 0)
     throw new Error('the wallet returned no signed transaction');
-  const changed = answerProblem(transactions, signed, {
+  const changed = answerProblem(asked, signed, {
     gasLimits,
     gasPrices,
     nonces
