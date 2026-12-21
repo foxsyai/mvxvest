@@ -19,11 +19,14 @@
 # The droplet serves about ten other sites from the same nginx. Since 8 Dec 2026
 # mvxvest has its own account there, `mvxvest`, which can do one thing: run
 # rsync on one folder (sixth audit, A6-OPS-01; as mvxsafe since 6 Dec). Its
-# two keys are each bound by `restrict,command="rrsync <folder>"` to one site:
-# mvxvest.io is /srv/mvxvest/mvxvest.io, devnet.mvxvest.io is
-# /srv/mvxvest/devnet.mvxvest.io. /srv/mvxvest is root's, so the shared `web`
-# account, which other sites' deploys use, can neither write nor swap them. This
-# script never touches the nginx config (scripts/server/nginx-mvxvest.io.conf).
+# two keys are each bound by `restrict,command="rrsync -munge <folder>"` to one
+# site: mvxvest.io is /srv/mvxvest/mvxvest.io, devnet.mvxvest.io is
+# /srv/mvxvest/devnet.mvxvest.io. -munge turns a link an upload brings into one
+# that leads nowhere, so the devnet key cannot write the other site's folder
+# through a link (eighth audit, open point 2). /srv/mvxvest is root's, so the
+# shared `web` account, which other sites' deploys use, can neither write nor
+# swap them. This script never touches the nginx config
+# (scripts/server/nginx-mvxvest.io.conf).
 # The key images live in public/nft/, so they are part of every build, survive
 # rsync --delete and are written by this site's key alone.
 set -euo pipefail
