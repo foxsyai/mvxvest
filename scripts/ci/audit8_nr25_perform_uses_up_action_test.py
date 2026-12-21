@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Seventh audit, nr 25: one board member can use up an action that two others approved.
+"""Eighth audit, nr 25: one board member can use up an action that two others approved.
 
-Run: python3 scripts/ci/audit7_nr25_perform_uses_up_action_test.py
+Run: python3 scripts/ci/audit8_nr25_perform_uses_up_action_test.py
 
 Any member can send the perform and chooses its gas. With enough for the multisig and too little for the call, the
 call fails in the contract's shard and the action is used up: docs/DEPLOY.md measured it (an unpause with 14M). So one

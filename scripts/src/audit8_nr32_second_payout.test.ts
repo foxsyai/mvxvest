@@ -1,4 +1,4 @@
-// Seventh audit, nr 32: the same bounced payout can be voted a second time.
+// Eighth audit, nr 32: the same bounced payout can be voted a second time.
 //
 // What bounced back is one figure per token, the surplus. The contract keeps
 // no record of which bounced transaction was already paid back, only the
@@ -18,7 +18,7 @@
 // spelled another way was not matched, what could not be read did not stop a
 // perform, and only an equal amount was noticed.
 //
-//   cd scripts && node --import tsx --test src/audit7_nr32_second_payout.test.ts
+//   cd scripts && node --import tsx --test src/audit8_nr32_second_payout.test.ts
 //
 // The controls pass on 66785bc; the tests marked FAILS fail there.
 
@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Address } from "@multiversx/sdk-core";
 
-// As in audit7_multisig_mock.ts (not imported: the mock replaces `fetch` in whatever process loads it).
+// As in audit8_multisig_mock.ts (not imported: the mock replaces `fetch` in whatever process loads it).
 const MULTISIG = "erd1qqqqqqqqqqqqqpgqe7jmywfkh74cam8uqnt762c54zuqgp6r6qlsul78u3";
 const TOKEN = "FOXSY-5d5f3e";
 const HOLDER = "22".repeat(32);
@@ -52,7 +52,7 @@ const run = (args: string[], chain: unknown) => {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of Object.keys(env)) if (name.startsWith("MVXVEST_")) delete env[name];
   Object.assign(env, { MVXVEST_NETWORK: "devnet", MVXVEST_MULTISIG: MULTISIG, AUDIT7_CHAIN: JSON.stringify(chain) });
-  const result = spawnSync(process.execPath, ["--import", "tsx", "--import", "./src/audit7_multisig_mock.ts", "src/multisig.ts", ...args], {
+  const result = spawnSync(process.execPath, ["--import", "tsx", "--import", "./src/audit8_multisig_mock.ts", "src/multisig.ts", ...args], {
     env,
     encoding: "utf8",
   });

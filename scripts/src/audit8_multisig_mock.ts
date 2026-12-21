@@ -1,5 +1,5 @@
-// Seventh audit (multisig.ts): a stand-in for devnet, loaded before
-// src/multisig.ts with `node --import tsx --import ./src/audit7_multisig_mock.ts`.
+// Eighth audit (multisig.ts): a stand-in for devnet, loaded before
+// src/multisig.ts with `node --import tsx --import ./src/audit8_multisig_mock.ts`.
 // Built like audit5_multisig_mock.ts; every read goes through `fetch` and
 // nothing here touches a real network. AUDIT7_CHAIN (JSON) says what the
 // chain holds, so each test writes down the state it is about:

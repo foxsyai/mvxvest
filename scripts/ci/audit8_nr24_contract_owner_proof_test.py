@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Seventh audit, nr 24: whose word counts for a smart contract that a bounced key or payout was for.
+"""Eighth audit, nr 24: whose word counts for a smart contract that a bounced key or payout was for.
 
-Run: python3 scripts/ci/audit7_nr24_contract_owner_proof_test.py
+Run: python3 scripts/ci/audit8_nr24_contract_owner_proof_test.py
 
 The incident runbook (docs/DEPLOY.md, "A stuck key or a bounced payout") sends a key or a payout to another address
 only on a transaction from the address the events name. For a smart contract it also took one "by its owner on

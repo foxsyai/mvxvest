@@ -25,7 +25,7 @@
 // them all, and `again` at the end of propose, sign and perform is each
 // signer's word that this is a second one. When the earlier payouts cannot be
 // read, propose and perform refuse and sign warns; `unread` at the end is the
-// word of a signer who read them elsewhere (seventh audit, nr 32).
+// word of a signer who read them elsewhere (eighth audit, nr 32).
 //
 // The tool works only through the multisig that owns the vesting contract: it
 // reads the contract's owner from the chain and refuses any other multisig
@@ -305,7 +305,7 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
 
 /**
  * A view's answer. A read that fails throws: taken for an empty answer, it
- * would say "nothing pending" (seventh audit, nr 31). An ok without data is an
+ * would say "nothing pending" (eighth audit, nr 31). An ok without data is an
  * empty answer, as in the SDK (SmartContractQueryResponse).
  */
 const query = async (funcName: string, args: string[] = [], scAddress = multisig) => {
@@ -375,7 +375,7 @@ const egldText = (units: bigint) => {
  * them, so a carriage return or an escape in them could forge what a second
  * signer reads (fifth audit, OPS-2): anything but plain ASCII is shown as \xNN.
  * So is a quote: describeArgs puts arguments between quotes, and one inside
- * would read as the end of an argument (seventh audit, nr 13).
+ * would read as the end of an argument (eighth audit, nr 13).
  */
 const printable = (bytes: Buffer) =>
   [...bytes].map((b) => (b >= 0x20 && b < 0x7f && b !== 0x5c && b !== 0x22 ? String.fromCharCode(b) : `\\x${b.toString(16).padStart(2, "0")}`)).join("");
@@ -499,7 +499,7 @@ async function* proposedPayouts(token: Buffer, ownId?: number): AsyncGenerator<P
 
 /**
  * Whether the payout recoverSurplus(...args) may have been sent or proposed
- * already (seventh audit, nr 32). The contract keeps one surplus per token and
+ * already (eighth audit, nr 32). The contract keeps one surplus per token and
  * no record of which bounced payout was sent on, so a second request for the
  * same one is paid out of another holder's. The amount gives it away whoever
  * receives it (the second request can name another address), the recipient
@@ -882,7 +882,7 @@ async function status() {
   console.log(`actions so far: ${last}`);
   // Every pending action, however old: a proposal never lapses and one more
   // signature carries it out (sixth audit, A6-FND-04). A read that fails stops
-  // the list: skipped, a pending action would look finished (seventh audit, nr 31).
+  // the list: skipped, a pending action would look finished (eighth audit, nr 31).
   try {
     for (let id = 1; id <= last; id++) {
       const [data] = await query("getActionData", [u32(id).padStart(2, "0")]);
