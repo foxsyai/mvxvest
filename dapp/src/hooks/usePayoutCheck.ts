@@ -36,6 +36,13 @@ export const usePayoutCheck = (
   const [reading, setReading] = useState(false);
   const [asked, setAsked] = useState(0);
   const run = useRef(0);
+  // A read on its way is let finish: one started again each minute, or on
+  // coming back, never answered when it took longer than that (Claim all over
+  // many tokens, or a slow API).
+  const running = useRef(false);
+  const readAgain = () => {
+    if (!running.current) setAsked((value) => value + 1);
+  };
 
   useEffect(() => {
     // Nothing to read now: what was read is forgotten and a read on its way no
@@ -44,10 +51,12 @@ export const usePayoutCheck = (
     // frozen in between would reach Sign (fifth audit, merge gate's review).
     const id = ++run.current;
     if (!key) {
+      running.current = false;
       setAnswer(null);
       setReading(false);
       return;
     }
+    running.current = true;
     setReading(true);
     (async () => {
       const entries = await Promise.all(
@@ -60,6 +69,7 @@ export const usePayoutCheck = (
         })
       );
       if (id !== run.current) return;
+      running.current = false;
       setAnswer((last) => {
         const before =
           last?.wallet === wallet && last.action === action && last.key === key
@@ -93,7 +103,7 @@ export const usePayoutCheck = (
         (last) =>
           last && { ...last, old: last.old || Date.now() - last.at > REREAD_MS }
       );
-      setAsked((value) => value + 1);
+      readAgain();
     },
     [],
     !key || started
@@ -101,8 +111,7 @@ export const usePayoutCheck = (
 
   // The wallet refused after a while: what was read before it is old by now.
   useEffect(() => {
-    if (!started && answer && Date.now() - answer.at > REREAD_MS)
-      setAsked((value) => value + 1);
+    if (!started && answer && Date.now() - answer.at > REREAD_MS) readAgain();
   }, [started]);
 
   return {
