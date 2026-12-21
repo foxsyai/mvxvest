@@ -362,6 +362,11 @@ export interface TxOutcome {
   status: 'success' | 'fail' | 'invalid' | 'pending' | 'missing';
   /** Pending, and the API does not know the hash at all (yet). */
   unknown?: boolean;
+  /**
+   * Pending or missing: the API calls it failed, but shows nothing that says
+   * the call itself failed (yet). It may have created or paid (nr 23).
+   */
+  unexplained?: boolean;
   /** The contract's or the protocol's reason, when it failed. */
   reason?: string;
   /**
@@ -426,6 +431,26 @@ const bookedIn = (tx: any): BookedKind | undefined => {
   }
   return undefined;
 };
+
+const hasError = (part: any): boolean =>
+  (part.logs?.events ?? []).some(
+    (event: any) => event.identifier === 'signalError'
+  );
+
+/**
+ * Whether the answer shows that the call itself failed: its error in its own
+ * logs, or sent back with what it carried. Across shards the API can say `fail`
+ * before it has the results' logs, and an error on a transfer the contract sent
+ * says the opposite: the contract had already booked the call (eighth audit,
+ * nr 23).
+ */
+const callFailedIn = (tx: any): boolean =>
+  hasError(tx) ||
+  (tx.results ?? []).some((result: any) =>
+    result.returnMessage
+      ? result.receiver !== contractAddress
+      : result.sender !== contractAddress && hasError(result)
+  );
 
 const idFrom = (raw: string) => {
   let value = 0;
@@ -507,6 +532,8 @@ export const outcomeOf = async (hash: string): Promise<TxOutcome> => {
     tx.status;
   if (tx.status === 'invalid') return { status: 'invalid', reason };
   const bounced = bookedIn(tx);
+  if (!bounced && !callFailedIn(tx))
+    return { status: 'pending', unexplained: true };
   const refusal =
     bounced === 'claimed' || bounced === 'cancelled'
       ? refusalIn(tx)

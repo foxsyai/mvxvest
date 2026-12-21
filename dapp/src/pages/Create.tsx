@@ -142,7 +142,7 @@ interface Review {
   /** Per transaction: the hash it was sent with. */
   hashes: (string | undefined)[];
   /** Final results by hash. */
-  results: Record<string, 'success' | 'failed' | 'missing'>;
+  results: Record<string, 'success' | 'failed' | 'missing' | 'unexplained'>;
   /** Sent, but the network did not confirm receiving them. */
   unconfirmed: string[];
   attempts: Attempt[];
@@ -605,10 +605,17 @@ export const Create = () => {
   const toSign = indexes.filter((index) =>
     ['not sent', 'failed'].includes(resultOf(index))
   );
-  // Sent, but the network has not seen it for minutes. It may still turn up,
-  // so it is never signed again here, and nothing more of this creation is
-  // signed while its fate is unknown.
-  const lost = indexes.filter((index) => resultOf(index) === 'missing');
+  // Sent, but the network has not seen it for minutes, or calls it failed
+  // without saying why. It may still turn up or have created its vestings, so
+  // it is never signed again here, and nothing more of this creation is signed
+  // while its fate is unknown.
+  const lost = indexes.filter((index) =>
+    ['missing', 'unexplained'].includes(resultOf(index))
+  );
+  const unexplained = lost.filter(
+    (index) => resultOf(index) === 'unexplained'
+  ).length;
+  const unseen = lost.length - unexplained;
   // A send the network did not confirm receiving must be settled first.
   const waiting = review
     ? review.unconfirmed.some((hash) => !review.results[hash])
@@ -698,7 +705,9 @@ export const Create = () => {
             results[hash] = vestingsExist(outcomes[k])
               ? 'success'
               : status === 'missing'
-                ? 'missing'
+                ? outcomes[k].unexplained
+                  ? 'unexplained'
+                  : 'missing'
                 : 'failed';
         });
         return { ...current, results };
@@ -745,12 +754,15 @@ export const Create = () => {
   };
 
   // The lines of this creation that created nothing (never sent, failed, or
-  // not found), to create again later from a file, with the same settings.
+  // not found) or may have (failed without a reason), to create again later
+  // from a file, with the same settings.
   const downloadNotCreated = () => {
     if (!review) return;
     const lines = indexes
       .filter((index) =>
-        ['not sent', 'failed', 'missing'].includes(resultOf(index))
+        ['not sent', 'failed', 'missing', 'unexplained'].includes(
+          resultOf(index)
+        )
       )
       .flatMap((index) => review.batches[index])
       .map((v) => [v.beneficiary, plainAmount(v.total, review.decimals)]);
@@ -1630,19 +1642,38 @@ export const Create = () => {
             {anySent && lost.length > 0 && !review.busy && (
               <div className='space-y-2'>
                 <Notice tone='warn'>
-                  {lost.length === 1
-                    ? 'One transaction was'
-                    : `${lost.length} transactions were`}{' '}
-                  not seen on the network for 2 minutes. Most likely{' '}
-                  {lost.length === 1 ? 'it' : 'they'} did not go through, but
-                  this cannot be certain, so nothing more of this creation is
-                  signed here: signing {lost.length === 1 ? 'it' : 'them'} again
-                  could create the same vestings twice. The page keeps looking.
+                  {unseen > 0 && (
+                    <>
+                      {unseen === 1
+                        ? 'One transaction was'
+                        : `${unseen} transactions were`}{' '}
+                      not seen on the network for 2 minutes. Most likely{' '}
+                      {unseen === 1 ? 'it' : 'they'} did not go through, but
+                      this cannot be certain.{' '}
+                    </>
+                  )}
+                  {unexplained > 0 && (
+                    <>
+                      The network calls{' '}
+                      {unexplained === 1
+                        ? 'one transaction'
+                        : `${unexplained} transactions`}{' '}
+                      failed without saying why:{' '}
+                      {unexplained === 1 ? 'it' : 'they'} may have created
+                      vestings all the same.{' '}
+                    </>
+                  )}
+                  So nothing more of this creation is signed here: signing{' '}
+                  {lost.length === 1 ? 'it' : 'them'} again could create the
+                  same vestings twice. The page keeps looking.
                   <span className='mt-2 block'>
                     To create what is missing: download the lines not created,
-                    check on the explorer (links above) that the transaction is
-                    not there, disconnect and connect your wallet again, then
-                    start a new creation with the same settings and that file.
+                    check on the explorer (links above) that the transaction{' '}
+                    {unexplained > 0
+                      ? 'is not there or created nothing (“Created by me” lists what exists)'
+                      : 'is not there'}
+                    , disconnect and connect your wallet again, then start a new
+                    creation with the same settings and that file.
                   </span>
                 </Notice>
                 <Button variant='secondary' onClick={downloadNotCreated}>

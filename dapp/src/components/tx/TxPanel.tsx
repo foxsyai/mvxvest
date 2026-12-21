@@ -30,6 +30,8 @@ const maxFee = (tx: Transaction) => {
 const outcomeText = (outcome?: TxOutcome) => {
   if (!outcome || outcome.status === 'pending') return 'processing';
   if (outcome.status === 'success') return 'done';
+  if (outcome.status === 'missing' && outcome.unexplained)
+    return 'called failed by the network without saying why: it may have gone through in part (still looking)';
   if (outcome.status === 'missing')
     return 'not found on the network for 2 minutes: most likely it did not go through (still looking)';
   if (outcome.bounced === 'created')
@@ -199,18 +201,20 @@ export const TxPanel = ({
         let outcome: TxOutcome = await outcomeOf(hash).catch(() => ({
           status: 'pending' as const
         }));
-        if (outcome.unknown) {
+        if (outcome.unknown || outcome.unexplained) {
           const since = unknownSince.get(hash) ?? Date.now();
           unknownSince.set(hash, since);
           if (Date.now() - since > MISSING_AFTER_MS)
-            outcome = { status: 'missing' };
+            outcome = { status: 'missing', unexplained: outcome.unexplained };
         } else unknownSince.delete(hash);
         next[hash] = outcome;
       }
       if (stopped) return;
       setOutcomes(next);
       const statuses = hashes.map((hash) => next[hash].status);
-      const progress = statuses.join(',');
+      const progress = hashes
+        .map((hash) => `${next[hash].status}:${next[hash].unexplained}`)
+        .join(',');
       if (progress !== shown) {
         shown = progress;
         onProgress?.(
@@ -332,7 +336,7 @@ export const TxPanel = ({
             </Notice>
           ) : null}
           {Object.values(outcomes).some(
-            (outcome) => outcome.status === 'missing'
+            (outcome) => outcome.status === 'missing' && !outcome.unexplained
           ) && (
             <Notice tone='warn'>
               A transaction below has not been seen on the network for 2
@@ -340,6 +344,15 @@ export const TxPanel = ({
               signing anything else, disconnect and connect your wallet again
               (your wallet session still counts it and would queue the next
               transaction behind it).
+            </Notice>
+          )}
+          {Object.values(outcomes).some(
+            (outcome) => outcome.status === 'missing' && outcome.unexplained
+          ) && (
+            <Notice tone='warn'>
+              The network calls a transaction below failed without saying why.
+              Do not sign it again before the explorer shows what it did: the
+              contract may have carried it out.
             </Notice>
           )}
           <p className='text-sm font-semibold'>Sent. Following the result:</p>
