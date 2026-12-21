@@ -9,8 +9,12 @@ test's own checks a copy of the real file with one such change; every check must
 Run: python3 scripts/ci/audit8_open7_nginx_reading_test.py
 """
 import importlib.util
+import sys
 import unittest
 from pathlib import Path
+
+# Loading the other test as a module would leave its bytecode in scripts/ci/__pycache__.
+sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("nginx_policy", HERE / "audit5_web_nginx_test.py")
