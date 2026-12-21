@@ -313,22 +313,57 @@ export const fileList = (sites) =>
     .map(([path, hash]) => `${hash}  ${path}\n`)
     .join('');
 
+/** Where `pattern` (a global one) first matches from `at` on: [start, end], or null. */
+const find = (text, pattern, at) => {
+  pattern.lastIndex = at;
+  const match = pattern.exec(text);
+  return match && [match.index, pattern.lastIndex];
+};
+
+/**
+ * Every stretch of a text from `open` to the first `close` after it, as [start, end]. An `open` with no
+ * `close` ends the search, as none after it has one either: one pattern for both would read the rest of
+ * the text again for each, and a hostile page of a few hundred KiB would take minutes.
+ */
+const stretches = function* (text, open, close) {
+  for (let at = 0; ; ) {
+    const from = find(text, open, at);
+    const to = from && find(text, close, from[1]);
+    if (!to) return;
+    at = to[1];
+    yield [from[0], at];
+  }
+};
+
 /**
  * What a page names: every src and href, then its scripts in order (the address
  * of each; "inline" for one written into the page).
  */
 export const pageNames = (html) => {
-  const text = String(html).replace(/<!--[\s\S]*?-->/g, '');
+  const whole = String(html);
+  let text = '';
+  let kept = 0;
+  for (const [start, end] of stretches(whole, /<!--/g, /-->/g)) {
+    text += whole.slice(kept, start);
+    kept = end;
+  }
+  text += whole.slice(kept);
   const names = new Set();
-  for (const match of text.matchAll(/<[a-z][^>]*>/gi)) {
-    for (const attr of match[0].matchAll(/\s(src|href)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+  for (const [start, end] of stretches(text, /<[a-z]/gi, />/g)) {
+    for (const attr of text.slice(start, end).matchAll(/\s(src|href)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
       names.add(attr[3] ?? attr[4] ?? attr[5]);
     }
   }
-  const scripts = [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].map((match) => {
-    const src = /\ssrc\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(match[1]);
-    return src ? (src[2] ?? src[3] ?? src[4]) : 'inline';
-  });
+  const scripts = [];
+  for (let at = 0; ; ) {
+    const open = find(text, /<script\b/gi, at);
+    const tagEnd = open && find(text, />/g, open[1]);
+    const close = tagEnd && find(text, /<\/script\s*>/gi, tagEnd[1]);
+    if (!close) break;
+    at = close[1];
+    const src = /\ssrc\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(text.slice(open[1], tagEnd[0]));
+    scripts.push(src ? (src[2] ?? src[3] ?? src[4]) : 'inline');
+  }
   return { names: [...names].sort(), scripts };
 };
 

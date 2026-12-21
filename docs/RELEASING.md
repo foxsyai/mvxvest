@@ -57,6 +57,11 @@ choices: `v1.2.3` checks one release by its tag, `--network mainnet` one site, `
 in a folder, `--key <file>` other keys, `--no-freshness` leaves out the last check. Every option is at the
 top of `verify.mjs`.
 
+What a site answers cannot keep the check busy. An answer far larger than the release's file is not read
+to its end and counts as different. A request may take 60 seconds and the whole check ten minutes; what
+is left then counts as not checked. On a slow connection, `--timeout <seconds>` gives each request more and
+the check ten times that.
+
 ### What it does not prove
 
 - **Files outside the list.** It asks for the files the release lists. A file the server holds beyond them
