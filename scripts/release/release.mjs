@@ -3,8 +3,8 @@
 //
 //   node scripts/release/release.mjs build <version> --notes <file> --ci <sha256> [--previous <dir> | --first]
 //                                    [--key <file>] [--out <dir>] [--repo <clone>]
-//       builds both sites of the tag v<version> in a fresh clone, with no network,
-//       runs the dApp's tests under each network's config, describes every file,
+//       builds both sites of the tag v<version> in a fresh clone, in a sandbox with no
+//       network and none of your files (sandbox.sh), runs the dApp's tests under each network's config, describes every file,
 //       the headers of each host and the contract on chain in release.json. Only
 //       then does it ask for the passphrase and sign. --ci is the sha256 CI printed for the
 //       same commit's files: two builders must agree. The release lands in <dir>

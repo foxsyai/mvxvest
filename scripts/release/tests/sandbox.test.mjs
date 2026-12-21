@@ -41,7 +41,7 @@ describe('the sandbox of the release build', { skip }, () => {
 
   const run = (script, input) => {
     const [file, args] = sandboxed('bash', ['-c', script], { root: join(work, 'root'), ro: [join(work, 'src')], rw: [join(work, 'dapp')] });
-    const done = spawnSync(file, args, { cwd: join(work, 'dapp'), encoding: 'utf8', input, env: { PATH: process.env.PATH, HOME: join(work, 'dapp') } });
+    const done = spawnSync(file, args, { cwd: join(work, 'dapp'), encoding: 'utf8', input, env: { PATH: '/usr/bin:/bin', HOME: join(work, 'dapp') } });
     return { code: done.status, out: done.stdout, err: done.stderr };
   };
 

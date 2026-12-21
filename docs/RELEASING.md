@@ -171,9 +171,11 @@ wins: a release that only a key it does not name signed fails.
 
    It checks that the tag is on origin/main, holds the version and holds `release-key.pub`. In a fresh
    clone of the tag, in a temporary folder with a clean environment, it checks the lockfile's sources,
-   runs `pnpm audit` and fetches the locked packages (the only download). Then, with no network
-   (`unshare -rn`), it installs, runs the tests and builds under each network's config and makes
-   deploy.sh's checks on each build. It reads the contract from the API and the gateway, writes
+   runs `pnpm audit` and fetches the locked packages (the only download). Then it installs, runs
+   the tests and builds under each network's config, and makes deploy.sh's checks on each build. Those
+   steps run the packages' code, so they run in a sandbox (`scripts/release/sandbox.sh`): no network, and
+   of this computer only the system's programs, node, pnpm and the build's own folder. Your home, your
+   keys, the agent and the terminal are not in it, and nothing it starts outlives its step. It reads the contract from the API and the gateway, writes
    `release.json` and compares its file list with CI's. Only then does it ask for the passphrase. It
    removes its temporary folder, also when it fails or is stopped. The release lands in
    `~/mvxvest-releases/v0.1.0`. Later releases leave out `--first`: the previous release is the newest
@@ -212,7 +214,7 @@ wins: a release that only a key it does not name signed fails.
 
 | Tool | Refuses |
 |---|---|
-| `release.mjs build` | a key in the clear; no `--ci`; a tag that is missing or not on origin/main; a `package.json` with another version; a commit with no `release-key.pub`; a key that is not in it; a previous release that is not valid, not an ancestor or not older; an output folder inside the repository or not empty; a machine where `unshare -rn` does not work; a failed test, audit or check; CI's list differing from its own; `--skip-tests` and `--skip-audit` unless the build is `--unsigned` |
+| `release.mjs build` | a key in the clear; no `--ci`; a tag that is missing or not on origin/main; a `package.json` with another version; a commit with no `release-key.pub`; a key that is not in it; a previous release that is not valid, not an ancestor or not older; an output folder inside the repository or not empty; a machine where `unshare -Urnmpif` (the sandbox) does not work; a failed test, audit or check; CI's list differing from its own; `--skip-tests` and `--skip-audit` unless the build is `--unsigned` |
 | `release.mjs sign` | a passphrase not typed on a terminal; a folder whose files are not the manifest's; signatures already there that do not hold; a first signature without `--ci` or with another hash; a key that signed already; a key not in `release-key.pub` at the release's commit |
 | `deploy.sh --release` | a changed byte, a missing or extra file or a link in the folder; a release of another commit; a signature by a key that `release-key.pub` does not hold; a `release.json` changed after signing; changes in `scripts/release/` or `release-key.pub` not committed; testnet |
 | `verify.mjs` | an unknown field, a path with `..` or a `release.json` not in its one canonical form |

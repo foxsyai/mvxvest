@@ -16,6 +16,9 @@
 # Only util-linux is needed, which has `unshare` too.
 set -euo pipefail
 
+# pivot_root is in /usr/sbin, which is not in every user's PATH. The command gets the PATH it was given.
+given="$PATH"
+PATH="$PATH:/usr/sbin:/sbin"
 root="$1"
 shift
 args=()
@@ -76,7 +79,9 @@ umount -l /old
 rmdir /old
 mount -o remount,bind,ro,nosuid,nodev /
 cd "$cwd"
+setpriv="$(command -v setpriv)"
+PATH="$given"
 # The first process of a namespace gets no signal that it has no handler for: a shell stays there, so that Ctrl-C ends
 # the step. The kernel ends every other process with it.
-exec setpriv --no-new-privs --bounding-set=-all --inh-caps=-all -- \
+exec "$setpriv" --no-new-privs --bounding-set=-all --inh-caps=-all -- \
   bash -c 'trap "exit 130" INT TERM HUP; "$@" & wait "$!"' sandbox "$@"
