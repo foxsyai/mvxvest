@@ -15,7 +15,9 @@ const T = 1_767_225_600;
 const HOLDER = 'erd1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3qjfjdy7';
 
 const mockChain = {
-  deficit: 0n,
+  deficit: 0n as bigint | null,
+  /** Reads are refused: an outage. */
+  down: false,
   deficitReads: 0,
   token: {} as Record<string, unknown>
 };
@@ -70,6 +72,7 @@ jest.mock('chain/vesting', () => {
       deficit: (token: string) =>
         cached(`getDeficit:["${token}"]`, async () => {
           mockChain.deficitReads++;
+          if (mockChain.down) throw new Error('refused');
           return mockChain.deficit;
         }),
       fee: async () => 0n,
@@ -112,11 +115,12 @@ afterAll(() => {
 });
 beforeEach(async () => {
   mockChain.deficit = 0n;
+  mockChain.down = false;
   mockChain.deficitReads = 0;
   mockChain.token = {};
   global.fetch = jest.fn(async (url: string) => ({
-    ok: true,
-    status: 200,
+    ok: !(mockChain.down && String(url).includes('/tokens/')),
+    status: mockChain.down && String(url).includes('/tokens/') ? 400 : 200,
     json: async () => answerOf(String(url))
   })) as any;
   // Nothing one test cached is there for the next.
@@ -162,5 +166,45 @@ describe('nr 8: the issuer acts on the token while the page is open', () => {
     mockChain.token = { roles: [{ roles: ['ESDTTransferRole'] }] };
     await aMinuteLater();
     expect(page()).toMatch(/FOXSY has a transfer role set/);
+  });
+});
+
+// The review of the two repairs above: a new reading that fails must not leave
+// the old good answer standing without a word.
+describe('a new reading that fails', () => {
+  const UNCHECKED = /could not be checked whether the contract still holds/;
+  const TOKEN_UNCHECKED = /could not be checked what the issuer of FOXSY/;
+
+  it('says that the deficit and the token could not be checked, until they are', async () => {
+    expect(page()).not.toMatch(UNCHECKED);
+    expect(page()).not.toMatch(TOKEN_UNCHECKED);
+    mockChain.down = true;
+    await aMinuteLater();
+    expect(mockChain.deficitReads).toBe(2);
+    expect(page()).toMatch(UNCHECKED);
+    expect(page()).toMatch(TOKEN_UNCHECKED);
+    mockChain.down = false;
+    await aMinuteLater();
+    expect(page()).not.toMatch(UNCHECKED);
+    expect(page()).not.toMatch(TOKEN_UNCHECKED);
+  });
+
+  it('keeps a shortfall and a pause that were read', async () => {
+    mockChain.deficit = 1_000n;
+    mockChain.token = { isPaused: true };
+    await aMinuteLater();
+    mockChain.down = true;
+    await aMinuteLater();
+    expect(page()).toMatch(/no longer holds all it owes of FOXSY/);
+    expect(page()).not.toMatch(UNCHECKED);
+    expect(page()).toMatch(/FOXSY is paused by its issuer/);
+  });
+
+  it('a contract before version 3 has no such answer, which is not a failure', async () => {
+    mockChain.deficit = null;
+    await aMinuteLater();
+    expect(mockChain.deficitReads).toBe(2);
+    expect(page()).not.toMatch(UNCHECKED);
+    expect(page()).not.toMatch(/no longer holds/);
   });
 });

@@ -578,6 +578,13 @@ const VestingView = () => {
           </Notice>
         )}
         {token.known && <IssuerPowers token={token} />}
+        {token.outdated && (
+          <Notice tone='warn'>
+            It could not be checked what the issuer of {token.ticker} has done
+            to it since this page last read it: the network did not answer. A
+            pause or a transfer role set since then does not show here.
+          </Notice>
+        )}
         {(canClaim || holdsCancel) && !action && (
           <div className='flex flex-wrap gap-2'>
             {canClaim && <Button onClick={() => start('claim')}>Claim</Button>}

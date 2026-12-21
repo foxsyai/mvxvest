@@ -13,7 +13,8 @@ export const useDeficit = (token: string | undefined) => {
   );
   return {
     shortfall: data ? data : undefined,
-    failed: Boolean(token && error && data === undefined),
+    // Also when an earlier read found nothing missing: that was then.
+    failed: Boolean(token && error && !data),
     reload
   };
 };
