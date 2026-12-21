@@ -86,6 +86,27 @@ class HookInstall(unittest.TestCase):
         self.check_out_theirs()
         self.assertFalse(self.marker.exists())
 
+    def test_the_old_setting_is_repaired_however_it_is_spelled(self):
+        # The review of the eighth audit's repairs: a clone set up with the folder's full path (as a setup
+        # script writes it) was told the setting was its own, and kept running the branch's hooks.
+        for value in [str(self.clone / ".githooks"), str(self.clone / ".githooks") + "/", "./.githooks", ".githooks/"]:
+            with self.subTest(value=value):
+                self.git(self.clone, "config", "core.hooksPath", value)
+                done = self.install()
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.run_in(self.clone, "git", "config", "core.hooksPath").stdout, "")
+                self.assertTrue(os.access(self.clone / ".git/hooks/pre-commit", os.X_OK))
+        self.check_out_theirs()
+        self.assertFalse(self.marker.exists())
+
+    def test_another_folder_of_the_repository_is_refused_as_unsafe(self):
+        (self.clone / "tools").mkdir()
+        self.git(self.clone, "config", "core.hooksPath", "tools")
+        done = self.install()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("inside this repository", done.stderr)
+        self.assertIn("whatever branch is checked out", done.stderr)
+
     def test_the_installed_hook_still_refuses_a_key_file(self):
         self.assertEqual(self.install().returncode, 0)
         (self.clone / "wallet.pem").write_text("x\n")
