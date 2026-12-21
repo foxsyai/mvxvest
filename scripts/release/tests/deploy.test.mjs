@@ -204,9 +204,16 @@ describe('deploy.sh ships as mvxvest, one key per site (sixth audit, A6-OPS-01)'
     withRelease(`${network}: uploads as ${REMOTE} with the ${network} key alone, into the folder the server binds it to`, {}, (setup) => {
       const r = deploy(setup, network);
       assert.equal(r.status, 0, r.out.slice(-2000));
-      const uploads = r.calls.filter((c) => c.startsWith('rsync ') && c.endsWith(` ${REMOTE}:`));
-      assert.equal(uploads.length, 1, r.calls.join('\n'));
+      // Two passes into the folder the key reaches (":." is ":" to rsync): the upload, then one without
+      // --delay-updates that only deletes what was left in a .~tmp~ folder (eighth audit; its review).
+      const uploads = r.calls.filter((c) => c.startsWith('rsync ') && (c.endsWith(` ${REMOTE}:`) || c.endsWith(` ${REMOTE}:.`)));
+      assert.equal(uploads.length, 2, r.calls.join('\n'));
       assert.match(uploads[0], / --chmod=D755,F644 /);
+      assert.match(uploads[0], / --delay-updates /);
+      assert.match(uploads[1], / --delete /);
+      assert.match(uploads[1], / --chmod=D755,F644 /);
+      assert.doesNotMatch(uploads[1], /--delay-updates/);
+      assert.ok(r.calls.indexOf(uploads[0]) < r.calls.indexOf(uploads[1]), r.calls.join('\n'));
       // Before it, the folder the key reaches is read: it must be this network's site.
       const look = r.calls.findIndex((c) => c.startsWith('rsync ') && c.includes(` ${REMOTE}:version.txt `));
       assert.ok(look >= 0 && look < r.calls.indexOf(uploads[0]), r.calls.join('\n'));
