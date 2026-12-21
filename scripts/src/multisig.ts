@@ -7,15 +7,20 @@
 //   pnpm tsx src/multisig.ts propose pause | unpause | fee <egld> | tokenfee <bps> | claimfees
 //                                   | display <Claim|Cancel> <png url> <svg url>
 //                                   | recover-bounced <id> <Claim|Cancel> <erd1 to>
-//                                   | recover-surplus <token> <erd1 to> <amount>
+//                                   | recover-surplus <token> <erd1 to> <amount> [again]
 //                                   | stamping <on|off>
 //   pnpm tsx src/multisig.ts propose-upgrade <erd1 source>
-//   pnpm tsx src/multisig.ts sign <id> | perform <id> | unsign <id> | discard <id>
+//   pnpm tsx src/multisig.ts sign <id> [again] | perform <id> [again] | unsign <id> | discard <id>
 //   pnpm tsx src/multisig.ts stage          (devnet: deploy the upgrade's source)
 //
 // A proposal counts as its proposer's signature and never lapses: one that
 // will not be carried out is unsigned by each member who signed it, then
 // discarded (sixth audit, A6-FND-04). `status` lists every pending action.
+//
+// A recover-surplus equal to one already sent or still pending is refused:
+// the same bounced payout could go out twice, the second time out of another
+// holder's. `again` at the end of propose, sign and perform is each signer's
+// word that this is a second one (seventh audit, nr 32).
 //
 // The tool works only through the multisig that owns the vesting contract: it
 // reads the contract's owner from the chain and refuses any other multisig
@@ -54,6 +59,8 @@ if (!Address.isValid(multisigAddress)) throw new Error("Set MVXVEST_MULTISIG to 
 const multisig = Address.newFromBech32(multisigAddress);
 const chainID = network() === "mainnet" ? "1" : network() === "devnet" ? "D" : "T";
 const [command, ...rest] = process.argv.slice(2);
+/** The signer's word that a payout equal to an earlier one is a second one: see earlierPayouts. */
+const again = rest.at(-1) === "again";
 
 /** Upgradeable and readable, not payable: what mvxvest was deployed with. */
 const CODE_METADATA = "0500";
@@ -238,6 +245,12 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
     console.log(`propose: ${fn}(${args.map((arg) => (arg instanceof Address ? arg.toBech32() : String(arg))).join(", ")})${fn === "setTokenFee" ? ` = ${Number(args[0]) / 100}% of each vesting` : ""}`);
     if (fn === "recoverBouncedKey" || fn === "recoverSurplus") for (const line of RECIPIENT_RULE) console.log(line);
     const [name, ...encoded] = await innerCall(fn, args);
+    if (fn === "recoverSurplus") {
+      const [token, , amount] = encoded.map((arg) => Buffer.from(arg, "hex"));
+      const earlier = await earlierPayouts(token, bigOf(amount));
+      for (const line of earlier.lines) console.log(line);
+      if (earlier.problems.length) throw new Error(`Not proposed:\n  - ${earlier.problems.join("\n  - ")}`);
+    }
     // proposeAsyncCall(to, egld_amount, function_and_arguments...)
     return { data: ["proposeAsyncCall", contractAddress().toHex(), "", hex(name), ...encoded].join("@") };
   }
@@ -284,13 +297,30 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
   return { data: `performAction@${u32(id)}`, perform: inspection };
 }
 
+/**
+ * A view's answer. A read that fails throws: taken for an empty answer, it
+ * would say "nothing pending" (seventh audit, nr 31). An ok without data is an
+ * empty answer, as in the SDK (SmartContractQueryResponse).
+ */
 const query = async (funcName: string, args: string[] = [], scAddress = multisig) => {
   const response = await fetch(`${api()}/query`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ scAddress: scAddress.toBech32(), funcName, args }),
   });
-  return ((await response.json()) as { returnData?: string[] }).returnData ?? [];
+  const answer = response.ok ? ((await response.json()) as { returnData?: string[] | null; returnCode?: string }) : {};
+  if (answer.returnCode === undefined ? !answer.returnData : answer.returnCode !== "ok") {
+    throw new Error(`${funcName} could not be read (${answer.returnCode ?? `HTTP ${response.status}`}); try again`);
+  }
+  return answer.returnData ?? [];
+};
+/** For what says itself that it could not be read: a failed read gives no value. */
+const queryOrNone = (...asked: Parameters<typeof query>) => query(...asked).catch((): string[] => []);
+/** A number the multisig always gives (0 comes as an empty value): no value at all is a failed read, never 0. */
+const numberOf = async (funcName: string, args: string[] = []) => {
+  const [value] = await query(funcName, args);
+  if (value === undefined || value === null) throw new Error(`${funcName} could not be read; try again`);
+  return num(value);
 };
 const num = (b64?: string) => BigInt(`0x${Buffer.from(b64 ?? "", "base64").toString("hex") || "0"}`);
 
@@ -405,15 +435,110 @@ function argumentProblems(endpoint: string, args: Buffer[], mvxvest: string): st
   return problems;
 }
 
+interface Payout {
+  /** Undefined: no amount named, so the whole surplus. */
+  amount?: bigint;
+  to: string;
+  where: string;
+}
+
+/**
+ * The payouts of `token` that recoverSurplus sent, from the contract's
+ * surplusRecovered(token, to; amount) events. Read as the site reads its
+ * history (dapp/src/chain/reads.ts): one topic as the filter, in any position,
+ * topics and data in hex, 100 at a time to the end. An answer in another shape
+ * throws: skipped, it would read as "none".
+ */
+async function* sentPayouts(token: Buffer): AsyncGenerator<Payout> {
+  const name = hex("surplusRecovered");
+  for (let from = 0; from < 10_000; from += 100) {
+    const response = await fetch(`${api()}/events?address=${contractAddress().toBech32()}&topics=${name}&from=${from}&size=100`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const events = (await response.json()) as { topics?: string[]; data?: string | string[]; txHash?: string }[];
+    if (!Array.isArray(events)) throw new Error("the answer is not a list");
+    for (const { topics, data, txHash } of events) {
+      if (!Array.isArray(topics) || !topics.includes(name)) throw new Error("an event is not what this tool knows");
+      if (topics[0] !== name || topics[1] !== token.toString("hex")) continue;
+      const amount = String(Array.isArray(data) ? data[0] : data);
+      if (!/^([0-9a-f]{2})+$/.test(amount) || !/^[0-9a-f]{64}$/.test(topics[2] ?? "")) throw new Error("an event is not what this tool knows");
+      yield { amount: BigInt(`0x${amount}`), to: Address.newFromHex(topics[2]).toBech32(), where: `sent in transaction ${txHash}` };
+    }
+    if (events.length < 100) return;
+  }
+  throw new Error("there are more events than the API gives");
+}
+
+/** The payouts of `token` that wait in the multisig's other pending actions. */
+async function* proposedPayouts(token: Buffer, ownId?: number): AsyncGenerator<Payout> {
+  const last = Number(await numberOf("getActionLastIndex"));
+  for (let id = 1; id <= last; id++) {
+    if (id === ownId) continue;
+    const [data] = await query("getActionData", [u32(id).padStart(2, "0")]);
+    const bytes = Buffer.from(data ?? "", "base64");
+    if (bytes[0] !== 6) continue;
+    const { to, endpoint, args } = decodeCall(bytes);
+    if (to !== contractAddress().toBech32() || endpoint.toString("latin1") !== "recoverSurplus" || !args[0]?.equals(token)) continue;
+    yield { amount: args[2] && bigOf(args[2]), to: args[1]?.length === 32 ? bech32Of(args[1]) : "?", where: `pending as action #${id}` };
+  }
+}
+
+/**
+ * Whether a payout equal to this one was already sent or proposed (seventh
+ * audit, nr 32). The contract keeps one surplus per token and no record of
+ * which bounced payout was sent on, so a second request for the same one is
+ * paid out of another holder's. Equal is the token and the amount, whoever
+ * receives it: the second request can name another address. Two payouts can
+ * also be equal by right, so the signer decides, with `again`.
+ */
+async function earlierPayouts(token: Buffer, amount: bigint, ownId?: number): Promise<{ lines: string[]; problems: string[] }> {
+  const shown = printable(token);
+  const lines: string[] = [];
+  const equal: string[] = [];
+  const look = async (payouts: AsyncGenerator<Payout>, none: string, unread: string) => {
+    let found = false;
+    try {
+      for await (const payout of payouts) {
+        found = true;
+        lines.push(`  earlier payout: ${payout.amount === undefined ? "the whole surplus" : `${payout.amount} units`} of ${shown} to ${payout.to}, ${payout.where}`);
+        if (payout.amount === undefined || payout.amount === amount) equal.push(payout.where);
+      }
+      if (!found) lines.push(`  ${none}`);
+    } catch (failure) {
+      lines.push(`  WARNING: ${unread} (${(failure as Error).message})`);
+    }
+  };
+  await look(
+    sentPayouts(token),
+    `no earlier payout of ${shown} in the contract's events`,
+    `the payouts of ${shown} already sent could not be read, so an equal one may have gone out: try again, or read the contract's surplusRecovered events on the explorer and docs/MAINNET.md first`,
+  );
+  await look(
+    proposedPayouts(token, ownId),
+    `no other pending proposal pays out ${shown}`,
+    "the multisig's pending proposals could not be read, so an equal payout may be waiting in one: try again, or read them in mvxsafe.io first",
+  );
+  if (!equal.length) return { lines, problems: [] };
+  const what = `an equal payout of ${shown} is already ${equal.join(", ")}`;
+  if (again) return { lines: [...lines, `  WARNING: ${what}; "again" says that this is a second one`], problems: [] };
+  return {
+    lines,
+    problems: [
+      `${what}: the same bounced payout would go out twice, the second time out of another holder's. ` +
+        "It is a second one only if the events of another transaction that bounced show it, or if the earlier one came back too: " +
+        'each signer reads that alone and then adds the word "again" at the end of the command (propose, sign and perform)',
+    ],
+  };
+}
+
 /**
  * How much a recoverSurplus comes out of, and whether the contract would pay it
  * (ERR_NO_SURPLUS, ERR_ABOVE_SURPLUS in claim.rs): "all of it" can be dust or a
  * treasury, and a failed perform uses the action up (fifth audit, VSD-08). A
  * surplus of 0 answers an empty value; a read that fails answers none.
  */
-async function surplusFacts(args: Buffer[]): Promise<{ lines: string[]; problems: string[] }> {
+async function surplusFacts(args: Buffer[], id: number): Promise<{ lines: string[]; problems: string[] }> {
   const token = printable(args[0]);
-  const [surplus] = await query("getSurplus", [args[0].toString("hex")], contractAddress());
+  const [surplus] = await queryOrNone("getSurplus", [args[0].toString("hex")], contractAddress());
   if (surplus === undefined || surplus === null) return { lines: [], problems: [`the surplus of ${token} could not be read; try again`] };
   const units = num(surplus);
   const lines = [
@@ -433,7 +558,8 @@ async function surplusFacts(args: Buffer[]): Promise<{ lines: string[]; problems
   if (args[2] && bigOf(args[2]) > units) {
     return { lines, problems: [`${bigOf(args[2])} units is above the surplus of ${units}: the contract would refuse it and the action would be used up`] };
   }
-  return { lines, problems: [] };
+  const earlier = await earlierPayouts(args[0], args[2] ? bigOf(args[2]) : units, id);
+  return { lines: [...lines, ...earlier.lines], problems: earlier.problems };
 }
 
 /**
@@ -468,7 +594,7 @@ async function heldKeyProblems(claim: boolean, nonce: bigint, id: bigint): Promi
   const name = claim ? "claim" : "cancel";
   if (nonce === 0n) return [`vesting ${id} has no ${name} key: the contract would refuse it and the action would be used up`];
   const unread = `what the contract holds could not be read, so vesting ${id}'s ${name} key cannot be checked; try again`;
-  const [answer] = await query(claim ? "getClaimKeyCollection" : "getCancelKeyCollection", [], contractAddress());
+  const [answer] = await queryOrNone(claim ? "getClaimKeyCollection" : "getCancelKeyCollection", [], contractAddress());
   const collection = Buffer.from(answer ?? "", "base64").toString("latin1");
   if (!TOKEN_IDENTIFIER.test(collection)) return [unread];
   const nonceHex = nonce.toString(16);
@@ -490,7 +616,7 @@ async function heldKeyProblems(claim: boolean, nonce: bigint, id: bigint): Promi
  */
 async function bouncedKeyOwner(args: Buffer[]): Promise<{ lines: string[]; problems: string[] }> {
   const id = bigOf(args[0]);
-  const [view] = await query("getVesting", [args[0].toString("hex")], contractAddress());
+  const [view] = await queryOrNone("getVesting", [args[0].toString("hex")], contractAddress());
   // VestingView: id (u64), then the vesting's creator and beneficiary.
   const bytes = Buffer.from(view ?? "", "base64");
   if (bytes.length < 72) return { lines: [], problems: [`vesting ${id} could not be read (the contract refuses an unknown vesting); try again`] };
@@ -591,6 +717,22 @@ interface Inspection {
   kind: string;
 }
 
+/** SendAsyncCall(CallActionData { to, egld_amount, endpoint_name, arguments }); `end` is where the reading stopped. */
+function decodeCall(bytes: Buffer): { to: string; egld: Buffer; endpoint: Buffer; args: Buffer[]; end: number } {
+  const to = bech32Of(bytes.subarray(1, 33));
+  const egld = readNested(bytes, 33);
+  const endpoint = readNested(bytes, egld.next);
+  const count = bytes.readUInt32BE(endpoint.next);
+  let at = endpoint.next + 4;
+  const args: Buffer[] = [];
+  for (let i = 0; i < count; i++) {
+    const arg = readNested(bytes, at);
+    args.push(arg.value);
+    at = arg.next;
+  }
+  return { to, egld: egld.value, endpoint: endpoint.value, args, end: at };
+}
+
 /**
  * Pending action `id`, decoded from the legacy multisig's Action enum
  * (5 SendTransferExecute, 6 SendAsyncCall, 7 SCDeployFromSource,
@@ -613,32 +755,18 @@ async function inspectAction(id: number): Promise<Inspection> {
   }
   try {
     if (bytes[0] === 6) {
-      // SendAsyncCall(CallActionData { to, egld_amount, endpoint_name, arguments })
-      const to = bech32Of(bytes.subarray(1, 33));
-      let at = 33;
-      const egld = readNested(bytes, at);
-      at = egld.next;
-      const endpoint = readNested(bytes, at);
-      at = endpoint.next;
-      const count = bytes.readUInt32BE(at);
-      at += 4;
-      const args: Buffer[] = [];
-      for (let i = 0; i < count; i++) {
-        const arg = readNested(bytes, at);
-        args.push(arg.value);
-        at = arg.next;
-      }
-      const name = endpoint.value.toString("latin1");
-      const shown = printable(endpoint.value);
+      const { to, egld, endpoint, args, end } = decodeCall(bytes);
+      const name = endpoint.toString("latin1");
+      const shown = printable(endpoint);
       const known = Object.hasOwn(INNER_GAS, name);
       if (to !== mvxvest) problems.push(`it calls ${to}, not the vesting contract ${mvxvest}`);
-      if (bigOf(egld.value) !== 0n) problems.push(`it sends ${egldText(bigOf(egld.value))} with the call`);
+      if (bigOf(egld) !== 0n) problems.push(`it sends ${egldText(bigOf(egld))} with the call`);
       if (!known) {
         problems.push(
           `"${shown}" is not one of mvxvest's owner calls (${Object.keys(INNER_GAS).join(", ")}): an upgrade or an owner change must never come as a plain call`,
         );
       }
-      if (at !== bytes.length) problems.push("the action holds bytes this tool does not understand");
+      if (end !== bytes.length) problems.push("the action holds bytes this tool does not understand");
       problems.push(...argumentProblems(name, args, mvxvest));
       const lines = [`action #${id}: call ${shown}(${describeArgs(name, args)}) on ${to}`];
       if (name === "recoverBouncedKey" && !problems.length) {
@@ -647,7 +775,7 @@ async function inspectAction(id: number): Promise<Inspection> {
         problems.push(...owner.problems);
       }
       if (name === "recoverSurplus" && !problems.length) {
-        const facts = await surplusFacts(args);
+        const facts = await surplusFacts(args, id);
         lines.push(...facts.lines);
         problems.push(...facts.problems);
       }
@@ -655,7 +783,7 @@ async function inspectAction(id: number): Promise<Inspection> {
         lines,
         problems,
         need: known ? INNER_GAS[name] : 0n,
-        dataBytes: callDataBytes(endpoint.value, args),
+        dataBytes: callDataBytes(endpoint, args),
         kind: shown,
       };
     }
