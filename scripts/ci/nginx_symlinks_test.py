@@ -7,7 +7,7 @@ on scripts/server/nginx-mvxvest.io.conf (without its TLS lines: there are no
 certificates here) with toy folders under /srv, and asks for the links and for
 everything that must go on answering as before.
 
-    docker pull nginx:1.29-alpine
+    docker pull nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
     python3 scripts/ci/nginx_symlinks_test.py
 
 Without docker or the image it is skipped; NGINX_TEST_REQUIRED=1 makes that a failure.
@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 
 CONF = (Path(__file__).resolve().parents[2] / "scripts/server/nginx-mvxvest.io.conf").read_text()
-IMAGE = "nginx:1.29-alpine"
+IMAGE = "nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de"  # 1.29-alpine
 HOSTS = ("mvxvest.io", "devnet.mvxvest.io")
 
 # In the container: the toy sites, then nginx, then one line per request read from the list below.
