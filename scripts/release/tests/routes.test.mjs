@@ -1,11 +1,12 @@
 // A page the release does not list, in a folder named as a route of the app.
 //
-// The sites' nginx answers a route with `try_files $uri $uri/ /index.html`, so
-// a folder create/ with an index.html answers /create instead of the app, and
-// v/5/index.html answers the page of vesting 5. The verifier asked for `/` and
-// one deep route that is not even the app's, and said OK. nginx redirects the
-// bare name of a folder to the name with a slash, whatever the folder holds, so
-// asking for the first part of every route finds such a page at any depth.
+// With `try_files $uri $uri/ /index.html`, the sites' rule until 21 Dec 2026 and
+// a server's until the new file is applied, a folder create/ with an index.html
+// answers /create instead of the app, and v/5/index.html the page of vesting 5.
+// The verifier asked for `/` and one deep route that is not even the app's, and
+// said OK. Under that rule nginx redirects the bare name of a folder to the name
+// with a slash, whatever the folder holds, so asking for the first part of every
+// route finds such a page at any depth.
 //
 //   node --test scripts/release/tests/*.test.mjs
 

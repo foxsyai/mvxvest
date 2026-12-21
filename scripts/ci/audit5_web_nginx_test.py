@@ -186,7 +186,10 @@ class Policy(unittest.TestCase):
             with self.subTest(host=host):
                 text = app_block(host)
                 self.assertRegex(text, r"location = /index\.html \{ expires -1; \}")
-                self.assertRegex(text, r"try_files \$uri \$uri/ /index\.html;")
+                # No `$uri/`: with it a folder added to the web root (create/index.html) answers for a route of
+                # the app. This line asked for it until 21 Dec 2026, as the file had it.
+                self.assertRegex(text, r"location / \{ try_files \$uri /index\.html; \}")
+                self.assertNotIn("$uri/", text)
 
     def test_version_file_revalidated(self):
         # OPZ-05: deploy.sh compares the live version.txt after the upload and people read it to
