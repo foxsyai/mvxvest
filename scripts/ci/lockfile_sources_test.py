@@ -89,6 +89,12 @@ class Accepted(Case):
     def test_the_toy_project(self):
         self.passes()
 
+    def test_versions_as_pnpm_writes_them(self):
+        for version in ["7.0.0-rc.1+build.2", "7.0.0(react@18.3.1)(x@1.0.0(y@2.0.0))", "7.0.0(@types/node@24.0.0)"]:
+            with self.subTest(version=version):
+                self.write("pnpm-lock.yaml", LOCK.replace("version: 7.0.0", f"version: {version}"))
+                self.passes()
+
     def test_both_projects_of_this_repository(self):
         for folder in ["dapp", "scripts"]:
             done = subprocess.run(["bash", str(SCRIPT), str(ROOT / folder / "pnpm-lock.yaml")], capture_output=True, text=True)
@@ -121,6 +127,8 @@ class RefusedLockfile(Case):
         alias = LOCK.replace("        version: 7.0.0", "        version: other@1.0.0").replace("  is-number@7.0.0:", "  other@1.0.0:")
         self.write("pnpm-lock.yaml", alias)
         self.refused("version: other@1.0.0")
+        self.write("pnpm-lock.yaml", alias.replace("other@", "0other@"))
+        self.refused("version: 0other@1.0.0")
 
     # From here on: read in the YAML rules, not installed with pnpm.
     def test_a_carriage_return_after_a_notice(self):
@@ -144,7 +152,7 @@ class RefusedLockfile(Case):
                 self.refused("x@1.0.0")
 
     def test_an_alias_below_a_dependency(self):
-        for name in ["other@1.0.0", "'@other/x@1.0.0'", "/other@1.0.0"]:
+        for name in ["other@1.0.0", "'@other/x@1.0.0'", "/other@1.0.0", "0other@1.0.0", "1.0.0@1.0.0", "'1.0.0-x@1.0.0(y@1.0.0)'", "1"]:
             with self.subTest(name=name):
                 self.write("pnpm-lock.yaml", LOCK.replace("  is-number@7.0.0: {}", f"  is-number@7.0.0:\n    dependencies:\n      x: {name}"))
                 self.refused(f"x: {name}")

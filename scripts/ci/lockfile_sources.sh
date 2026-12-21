@@ -58,8 +58,8 @@ shapes() {
       entry = "^ +- (" quoted "|" plain ")$"
       # A notice: any text that YAML cannot take for more than one line of text.
       notice = "^    deprecated: (" quoted "|\"([^\"\\\\]|\\\\.)*\"|[^][{}&*!|>%@`\"#,?: " q "-].*)$"
-      # A version of the package itself: it starts with a digit, where an alias starts with a name.
-      own = "^" q "?[0-9]"
+      # A version of the package itself, whole, and its peers in brackets. An alias has an `@` before any bracket.
+      own = "^" q "?[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.+-]+)?(\\(.*\\))?" q "?$"
       deps = "^(dependencies|optionalDependencies)$"
     }
     function odd() { print NR ":" $0 }
