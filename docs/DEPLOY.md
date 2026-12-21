@@ -107,7 +107,7 @@ On mainnet the owner is the legacy mx-contracts-rs multisig `erd1…ul78u3` (2 o
 Every action is three transactions from board members:
 1. `propose`, which also counts as the proposer's signature;
 2. `sign` by a second member;
-3. `perform` by any member.
+3. `perform` by any member. The second signer sends the perform at once, in the same session, with the gas the tool prints: an approved action that waits can be used up by one member alone, with a perform of too little gas ([what to do then](#incident-runbook)).
 
 ```sh
 export MVXVEST_NETWORK=mainnet MVXVEST_MULTISIG=erd1qqqqqqqqqqqqqpgqe7jmywfkh74cam8uqnt762c54zuqgp6r6qlsul78u3
@@ -392,6 +392,12 @@ A rollback can be refused: `OLD_COMMIT=1` skips only the check for the tip of ma
 
   Checked in Chromium on 5 Dec 2026 with `"cache", "storage"` on every answer: the kept `/theme.js` and bundle were dropped at the next load; a service worker went once the browser's own update check brought the header. The split form above, Firefox and Safari are not tested. Once the repository's nginx file is on the server, no page can register a worker (`worker-src 'none'`) and `/theme.js` is asked for every time. A bundle changed in place keeps its name and is still kept for 30 days, so this step stays.
 - **Tell holders** to end the site's session in xPortal and in any other wallet they connected: a script of the site could have copied it. Say from when to when the files were wrong.
+
+**One member uses an approved action up.** Any member can send the perform and chooses its gas. With enough for the multisig and too little for the call, the call fails in the contract's shard and the action must be proposed and signed again. One key of three can hold up a pause or an upgrade that way. It cannot move funds.
+
+1. **See who sent it.** Read the failed perform on the explorer: its sender and its gas limit, next to the gas the tool prints for that action.
+2. **Ask that member** in a call, not in a message: their key may be stolen. A mistake happens (the 14M unpause of the devnet rehearsal): propose the action again. The second signer signs and performs in one session.
+3. **If it was on purpose, if the key is stolen or if it happens again,** the other two vote to remove that member from the board before they propose the action again, in mvxsafe.io (`multisig.ts` refuses board changes). That vote has no call into another shard: a perform with too little gas fails in the multisig's own shard and keeps the action with its signatures. Then propose the action again and vote a new member in.
 
 **A stuck key or a bounced payout.** In another shard than the contract, a payout is refused by a wallet frozen for the token and by a smart contract that cannot receive. Since version 4 only the refused token comes back and a wallet keeps its key: that takes one vote. A smart contract that cannot receive refuses its key as well, which takes a second vote. Under version 3, until 1 Nov 2026, the key came back with the payout, since one transfer carried both. The contract then holds what came back and nobody but the owner can send it on. Nobody is ever asked for recovery words, a seed or a key; the team never sends anything to sign.
 
