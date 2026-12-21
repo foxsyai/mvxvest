@@ -368,9 +368,11 @@ const egldText = (units: bigint) => {
  * Raw bytes from an action, for the terminal. Whoever proposed the action wrote
  * them, so a carriage return or an escape in them could forge what a second
  * signer reads (fifth audit, OPS-2): anything but plain ASCII is shown as \xNN.
+ * So is a quote: describeArgs puts arguments between quotes, and one inside
+ * would read as the end of an argument (seventh audit, nr 13).
  */
 const printable = (bytes: Buffer) =>
-  [...bytes].map((b) => (b >= 0x20 && b < 0x7f && b !== 0x5c ? String.fromCharCode(b) : `\\x${b.toString(16).padStart(2, "0")}`)).join("");
+  [...bytes].map((b) => (b >= 0x20 && b < 0x7f && b !== 0x5c && b !== 0x22 ? String.fromCharCode(b) : `\\x${b.toString(16).padStart(2, "0")}`)).join("");
 
 /** The arguments of an mvxvest owner call, in words. */
 function describeArgs(endpoint: string, args: Buffer[]): string {
