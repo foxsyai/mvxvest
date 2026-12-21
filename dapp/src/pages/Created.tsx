@@ -49,7 +49,8 @@ export const Created = () => {
   const payout = usePayoutCheck(
     address,
     cancelling ? (refund ? [refund] : []) : null,
-    cancelling
+    cancelling,
+    signing.started(address)
   );
 
   const data = useAsync(async () => {

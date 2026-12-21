@@ -178,7 +178,8 @@ const VestingView = () => {
   const payout = usePayoutCheck(
     address,
     action ? (pays ? [pays] : []) : null,
-    action
+    action,
+    signing.started(address)
   );
 
   const buildClaim = useCallback(

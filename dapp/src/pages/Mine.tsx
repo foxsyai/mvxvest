@@ -31,6 +31,7 @@ export const Mine = () => {
   // one's result is still on screen.
   const [round, setRound] = useState(0);
   const signing = useSigningRecord();
+  const started = signing.started(address);
   const [tokenFilter, setTokenFilter] = useState<string | null>(null);
   const startClaim = (vestings: Vesting[]) => {
     signing.clear();
@@ -45,13 +46,13 @@ export const Mine = () => {
   const payout = usePayoutCheck(
     address,
     paying ? tokensOf(paying) : null,
-    claiming
+    claiming,
+    started
   );
   const blocked = (v: Vesting) =>
     v.claimable > 0n &&
     ['frozen', 'paused'].includes(payout.check?.[v.token] ?? '');
   const several = (claiming?.length ?? 0) > 1;
-  const started = signing.started(address);
   // A key of its own warns instead (PayoutGate): the reader chose that one.
   // The same array while the check stands: a new one asks TxPanel to check
   // again. Once the wallet is asked it is what is being signed, whatever a read
