@@ -4,7 +4,8 @@
 //
 // Only what this file uses is understood: server blocks, server_name, listen,
 // root, add_header, return, location (=, ^~, ~, ~* and plain prefixes),
-// try_files and expires. Anything else that would change an answer's headers
+// try_files, expires and the one form of disable_symlinks that refuses every
+// link below the root. Anything else that would change an answer's headers
 // (a location with its own add_header, an expires this reader does not know) is
 // refused rather than guessed.
 
@@ -88,6 +89,11 @@ const serversOf = (tree) =>
     const list = server.block;
     const listens = directives(list, 'listen').map((d) => d.args);
     const https = listens.some((args) => args.includes('ssl') || /(^|:)443$/.test(args[0]));
+    // No header depends on it, but another form would serve files from outside the root.
+    const links = [list, ...directives(list, 'location').map((d) => d.block)].flatMap((block) => directives(block, 'disable_symlinks'));
+    for (const { args } of links) {
+      if (args.join(' ') !== 'on from=$document_root') throw new Error(`the nginx file has a disable_symlinks this tool does not read: ${args.join(' ')}`);
+    }
     const headers = {};
     for (const d of directives(list, 'add_header')) headers[d.args[0].toLowerCase()] = d.args[1];
     const locations = directives(list, 'location').map((d) => {
