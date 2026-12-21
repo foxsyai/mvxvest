@@ -334,13 +334,13 @@ export const checkSite = async (report, { manifest, network, base, fetcher, paus
     const { names, scripts } = pageNames(page);
     const origin = new URL(base).origin;
     const outside = names.filter((name) => {
-      let url;
       try {
-        url = new URL(name, `${origin}/`);
+        const url = new URL(name, `${origin}/`);
+        return url.origin !== origin || !(decodeURIComponent(url.pathname.slice(1)) in files);
       } catch {
+        // No address, or one whose percent signs are broken: no file has that name.
         return true;
       }
-      return url.origin !== origin || !(decodeURIComponent(url.pathname.slice(1)) in files);
     });
     for (const name of outside.slice(0, NAMES_TOLD)) report.differ('page-name', `${network}: the page names ${name.slice(0, 100)}, which is not a file of the release`);
     if (outside.length > NAMES_TOLD) report.differ('page-name', `${network}: the page names ${outside.length - NAMES_TOLD} more that are not files of the release`);
