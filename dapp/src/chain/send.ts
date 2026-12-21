@@ -491,7 +491,10 @@ interface Built {
 /**
  * What a transaction asks, copied before the wallet sees it: a provider gets
  * the Transaction objects themselves, and one that changed them in place would
- * make its answer equal to them (eighth audit, open point 4).
+ * make its answer equal to them (eighth audit, open point 4). The nonce is
+ * not here: sdk-dapp sets it inside the signing call, so send() reads it from
+ * the same objects after the call, and a wallet that moved it in place is not
+ * caught (docs/BACKLOG.md, the eighth audit).
  */
 interface Asked {
   sender: string;
@@ -587,7 +590,9 @@ export const send = async (
   const asked = transactions.map(askedOf);
   const signed = (await provider.signTransactions(transactions)) ?? [];
   // sdk-dapp set the nonces on these before the wallet saw them
-  // (computeNonces): they are the ones the wallet was asked to sign.
+  // (computeNonces): they are the ones the wallet was asked to sign. Unlike
+  // `asked`, they are read after the call, from the objects the wallet held:
+  // the one field a change in place would still hide (see Asked).
   const nonces = transactions.map(({ nonce }) => BigInt(nonce));
   // sdk-dapp hands back an empty list when a guarded account's web wallet
   // could not co-sign: nothing was signed, so nothing can have been sent
