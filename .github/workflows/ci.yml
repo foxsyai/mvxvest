@@ -277,6 +277,7 @@ jobs:
         run: |
           python3 scripts/ci/audit5_ops_release_path_test.py
           python3 scripts/ci/audit5_web_nginx_test.py
+          python3 scripts/ci/audit8_open7_nginx_reading_test.py
           python3 scripts/ci/deploy_leftovers_test.py
           python3 scripts/ci/audit5_ops_docs_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-02_runbook_test.py
