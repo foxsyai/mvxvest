@@ -163,7 +163,11 @@ const VestingView = () => {
   const stamping = useKeyStamping();
   const v = data.data?.v;
   const token = useToken(v?.token);
-  const { shortfall, failed: shortfallUnread } = useDeficit(v?.token);
+  const {
+    shortfall,
+    failed: shortfallUnread,
+    reload: rereadDeficit
+  } = useDeficit(v?.token);
   // What this action would pay this wallet, if anything.
   const pays =
     v &&
@@ -193,7 +197,8 @@ const VestingView = () => {
   );
   // The figures go on following the chain while the page stays open: a buyer
   // reads it right before paying, while a seller may have claimed meanwhile
-  // (sixth audit, A6-RED-05). The vesting and who holds its keys are asked
+  // (sixth audit, A6-RED-05). The vesting, who holds its keys and
+  // whether the contract holds what it owes (eighth audit, nr 6) are asked
   // anew; the history comes through the cache. Not while a signing panel is
   // open: what it is about to sign must not change under it.
   const collections = data.data?.collections;
@@ -201,6 +206,7 @@ const VestingView = () => {
     () => {
       data.reload();
       history.reload();
+      rereadDeficit();
     },
     v && collections
       ? [
@@ -208,7 +214,8 @@ const VestingView = () => {
           `/nfts/${keyId(collections.claim, v.claimNonce)}`,
           v.cancelNonce
             ? `/nfts/${keyId(collections.cancel, v.cancelNonce)}`
-            : ''
+            : '',
+          `getDeficit:${JSON.stringify([v.token])}`
         ]
       : [],
     action !== null
