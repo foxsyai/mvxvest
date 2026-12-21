@@ -351,7 +351,7 @@ export const checkSite = async (report, { manifest, network, base, fetcher, paus
     const outside = names.filter((name) => {
       try {
         const url = new URL(name, `${origin}/`);
-        return url.origin !== origin || !(decodeURIComponent(url.pathname.slice(1)) in files);
+        return url.origin !== origin || !Object.hasOwn(files, decodeURIComponent(url.pathname.slice(1)));
       } catch {
         // No address, or one whose percent signs are broken: no file has that name.
         return true;

@@ -72,7 +72,9 @@ const HEADER_VALUE = /^[\x20-\x7e]{1,4096}$/;
 const CACHE = /^(no-cache|max-age=\d{1,10})$/;
 const IMAGE = /^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$/;
 // A path as the site serves it: plain segments, no climbing out, nothing a URL
-// would read differently from the file name.
+// would read differently from the file name. Not a name every object has either
+// (constructor, __proto__): the lists of files here are plain objects, where such
+// a file would vanish or pass as listed.
 const SEGMENT = /^[A-Za-z0-9._@+-]+$/;
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -94,6 +96,7 @@ export const isSafePath = (path) =>
   typeof path === 'string' &&
   path.length > 0 &&
   path.length <= 300 &&
+  !(path in Object.prototype) &&
   path.split('/').every((part) => SEGMENT.test(part) && part !== '.' && part !== '..');
 
 // --- the one byte form ----------------------------------------------------------
@@ -198,7 +201,7 @@ const checkSite = (network, site) => {
     if (!(needed in files)) fail(`does not list ${needed} in ${where}`);
   }
   for (const name of site.page.names) {
-    if (typeof name !== 'string' || !name.startsWith('/') || !(name.slice(1) in files)) {
+    if (typeof name !== 'string' || !name.startsWith('/') || !Object.hasOwn(files, name.slice(1))) {
       fail(`says the page names ${String(name).slice(0, 60)}, which ${where} does not list`);
     }
   }
@@ -280,12 +283,15 @@ export const isManifestError = (error) => error instanceof ManifestError;
 /**
  * Every file under `dir`, by its path with forward slashes, with its sha256 and
  * size. Refuses a link or anything else that is not a plain file or folder: a
- * link would ship a file of the machine that built it.
+ * link would ship a file of the machine that built it. Refuses a folder with no
+ * file in it too: no list would name it, and rsync would upload it.
  */
 export const hashTree = (dir) => {
   const found = {};
   const walk = (folder, prefix) => {
-    for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const entries = readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+    if (prefix && !entries.length) throw new Error(`the folder ${prefix} holds no file`);
+    for (const entry of entries) {
       const full = join(folder, entry.name);
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       const stat = lstatSync(full);
