@@ -33,7 +33,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REQUEST_SECONDS, Report, bodyOf, checkFolder, checkRelease, readFolderRelease, readServedRelease, verifyLive, withinTime } from './check.js';
+import { REQUEST_SECONDS, Report, bodyOf, checkFolder, checkRelease, plain, readFolderRelease, readServedRelease, verifyLive, withinTime } from './check.js';
 import { MAX_MANIFEST_BYTES, NETWORKS, REPOSITORY, keyFingerprint, readPublicKeys } from './manifest.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -161,6 +161,6 @@ const main = async () => {
 };
 
 main().catch((error) => {
-  console.error(`COULD NOT CHECK: ${error?.message ?? error}`);
+  console.error(`COULD NOT CHECK: ${plain(error?.message ?? error)}`);
   process.exit(2);
 });

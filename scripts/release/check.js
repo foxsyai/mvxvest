@@ -47,12 +47,27 @@ export const ROUTES = ['/', '/vesting/1', '/create', '/mine', '/created', '/guid
 /** The note the owners' multisig sends to anchor the release keys (docs/RELEASING.md). */
 export const ANCHOR_NOTE = 'mvxvest-release-keys';
 
+/** The longest text of a finding: a site may put a MiB where a number belongs. */
+const MOST_CHARS = 4000;
+
+/**
+ * A text as one line that only shows: a site, an API or an error that quotes them may hold escape codes that
+ * rewrite a terminal, new lines, marks that turn the reading order, or "##[", which GitHub Actions reads as a
+ * command anywhere in a line ("::" only at its start, where every line here has the tool's own words).
+ */
+export const plain = (text) =>
+  String(text)
+    .slice(0, MOST_CHARS)
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`)
+    .replaceAll('##[', '##\\[');
+
 export class Report {
   constructor(log = () => {}) {
     this.findings = [];
     this.log = log;
   }
-  add(kind, code, text) {
+  add(kind, code, said) {
+    const text = plain(said);
     this.findings.push({ kind, code, text });
     const mark = { ok: 'ok  ', note: 'note', different: 'DIFFERENT', unknown: 'COULD NOT CHECK' }[kind];
     this.log(`  ${mark}  ${text}`);
