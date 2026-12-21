@@ -73,6 +73,8 @@ maintainer adds the label `merge-check`. That starts two checks, which must both
 - **An AI review** (`mvxvest/review`): Claude Code reads the change, comments on what it finds and gives
   a verdict. A blocking finding keeps the pull request from merging.
 
+CI for a pull request from a fork may also wait until a maintainer approves the run.
+
 A maintainer then reads it and merges. After a new commit, the label is removed and added again, since
 GitHub starts the checks only when a label is added. A change to what judges a pull request is checked by
 hand, since the checks cannot judge themselves: `.github/`, `scripts/ci/`, the secret scan's settings

@@ -1,7 +1,9 @@
 # CI for mvxvest, as foxsyai/foxleague-agent runs it (ported 15 Oct 2026). It runs when a maintainer marks a pull
 # request into main as a merge candidate with the label merge-check (adding a label needs triage or write access),
-# on every push to main and on demand. Opening or updating a pull request starts nothing, so nobody can spend the
-# project's CI minutes by opening pull requests.
+# on every push to main and on demand. Opening or updating a pull request that leaves the workflows alone starts
+# nothing. One that changes this file or adds a workflow runs its own copy at once, and no file here can stop it:
+# only the setting "Require approval for all external contributors" (Settings, Actions, General) keeps strangers
+# from spending the project's CI minutes. A maintainer then also approves the run after adding the label.
 #
 # The pull request's code runs here under the plain pull_request event: GitHub's sandbox for it, with no secret and
 # a read-only token. The result reaches main as the commit status "mvxvest/ci", posted by the checks GitHub App
@@ -264,6 +266,7 @@ jobs:
           python3 scripts/ci/audit6_ops_A6-OPS-03_fork_ci_status_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-04_scheduled_audit_test.py
           python3 scripts/ci/daily_failure_issue_test.py
+          python3 scripts/ci/ci_minutes_setting_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-08_review_steering_test.py
           python3 scripts/ci/review_workflow_test.py
           python3 scripts/ci/actions_runtime_test.py
