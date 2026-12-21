@@ -84,9 +84,30 @@ export const cacheOfExpires = (value) => {
   return `max-age=${Math.floor(Number(match[2]) * unit)}`;
 };
 
-const serversOf = (tree) =>
-  directives(tree, 'server').map((server) => {
+// Every directive this tool reads, or knows changes no answer of a site's files, by the block it
+// sits in. Anything else (an if block, an include, a rewrite, error_page, alias, a proxy) could
+// change what a host answers without the release saying so: refused (eighth audit, open point 8).
+const KNOWN = {
+  file: ['server'],
+  server: ['listen', 'server_name', 'root', 'index', 'add_header', 'return', 'location', 'disable_symlinks', 'ssl_certificate', 'ssl_certificate_key', 'ssl_dhparam', 'include'],
+  location: ['expires', 'try_files', 'access_log', 'root', 'return']
+};
+// The certificate tool's TLS settings: no header, no path.
+const INCLUDES = ['/etc/letsencrypt/options-ssl-nginx.conf'];
+const onlyKnown = (list, where) => {
+  for (const d of list) {
+    if (!KNOWN[where].includes(d.name)) throw new Error(`the nginx file has ${d.name} in a ${where === 'file' ? 'top level' : where} block, which this tool does not read: not supported`);
+    if (d.name === 'include' && (d.args.length !== 1 || !INCLUDES.includes(d.args[0]))) {
+      throw new Error(`the nginx file includes ${d.args.join(' ')}, which this tool does not read: not supported`);
+    }
+  }
+};
+
+const serversOf = (tree) => {
+  onlyKnown(tree, 'file');
+  return directives(tree, 'server').map((server) => {
     const list = server.block;
+    onlyKnown(list, 'server');
     const listens = directives(list, 'listen').map((d) => d.args);
     const https = listens.some((args) => args.includes('ssl') || /(^|:)443$/.test(args[0]));
     // No header depends on it, but another form would serve files from outside the root.
@@ -104,6 +125,7 @@ const serversOf = (tree) =>
         throw new Error(`the location ${d.args.join(' ')} has its own add_header, which drops the server's headers there: not supported`);
       }
       if (directives(d.block, 'location').length) throw new Error('the nginx file nests a location: not supported');
+      onlyKnown(d.block, 'location');
       return { ...location, block: d.block };
     });
     return {
@@ -115,6 +137,7 @@ const serversOf = (tree) =>
       locations
     };
   });
+};
 
 /** The location nginx picks for a path, by its rules: exact, then the longest prefix (^~ stops there), then regexes in order. */
 const pickLocation = (locations, uri) => {
