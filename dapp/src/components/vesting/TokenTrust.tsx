@@ -137,8 +137,27 @@ export const IssuerPowers = ({
       )}
       {token.mintRole && (
         <p>
-          {token.ticker} has a mint role set: an address its issuer chose can
-          mint any amount of it, so the supply behind a vesting can grow.
+          {token.ticker} has a mint role set, so the supply behind a vesting can
+          grow:{' '}
+          {(token.mintRoleHolders ?? []).length === 0
+            ? 'an address its issuer chose holds it and can mint any amount'
+            : (token.mintRoleHolders ?? []).map((holder, i) => (
+                <span key={`${holder.address}-${i}`}>
+                  {i > 0 && '; '}
+                  {holder.address ? (
+                    <>
+                      {holder.contract ? 'the smart contract' : 'the address'}{' '}
+                      <AddressText address={holder.address} />
+                    </>
+                  ) : (
+                    'an address'
+                  )}{' '}
+                  {holder.contract
+                    ? 'holds it and mints as much as its code allows'
+                    : 'holds it and can mint any amount'}
+                </span>
+              ))}
+          .
         </p>
       )}
       {powers.length > 0 && (
@@ -154,12 +173,13 @@ export const IssuerPowers = ({
           <Info label='What the issuer can do'>
             These are settings of the token itself, not of mvxvest: the contract
             cannot prevent them. While a token is paused, claims and cancels of
-            it wait. A frozen balance cannot move; a wiped one is gone. An
-            address with a mint role mints what it likes, so the supply behind a
-            vesting can grow. Once one address holds a transfer role, every
-            transfer not to or from such an address stops, for everyone, until
-            the last one is removed. Many large tokens keep some of these
-            powers: what matters is who holds them.
+            it wait. A frozen balance cannot move; a wiped one is gone. A wallet
+            with a mint role mints what it likes; a smart contract with one
+            mints what its code allows. Either way the supply behind a vesting
+            can grow. Once one address holds a transfer role, every transfer not
+            to or from such an address stops, for everyone, until the last one
+            is removed. Many large tokens keep some of these powers: what
+            matters is who holds them.
           </Info>
         </p>
       )}

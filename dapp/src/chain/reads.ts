@@ -36,6 +36,11 @@ export interface TokenInfo {
    * allowed it were turned off (eighth audit, nr 21).
    */
   mintRole?: boolean;
+  /**
+   * Who holds it, and whether each is a smart contract, which mints only what
+   * its code allows (review of the eighth audit's repairs).
+   */
+  mintRoleHolders?: { address: string; contract: boolean }[];
 }
 
 /** "TFOX" from "TFOX-d61b09": the API's ticker is the full id when a token has no assets. */
@@ -49,6 +54,24 @@ export const EGLD_INFO: TokenInfo = {
   decimals: 18,
   verified: true
 };
+
+const isContract = (address: string): boolean => {
+  try {
+    return Address.newFromBech32(address).isSmartContract();
+  } catch {
+    return false;
+  }
+};
+
+const holdersOf = (token: any, name: RegExp) =>
+  (token.roles ?? [])
+    .filter((entry: any) =>
+      (entry?.roles ?? []).some((role: string) => name.test(role))
+    )
+    .map((entry: any) => {
+      const address = typeof entry?.address === 'string' ? entry.address : '';
+      return { address, contract: address !== '' && isContract(address) };
+    });
 
 const hasRole = (token: any, name: RegExp): boolean =>
   (token.roles ?? []).some((entry: any) =>
@@ -77,7 +100,8 @@ export const tokenInfo = async (identifier: string): Promise<TokenInfo> => {
     // The protocol's ESDTTransferRole; matched loosely, as the API's names
     // of roles vary (ESDTRoleLocalBurn, ESDTRoleBurnForAll).
     transferRole: hasRole(token, /transfer/i),
-    mintRole: hasRole(token, /mint/i)
+    mintRole: hasRole(token, /mint/i),
+    mintRoleHolders: holdersOf(token, /mint/i)
   };
 };
 
