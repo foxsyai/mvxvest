@@ -15,15 +15,23 @@
 #   2. a line names a tarball, a git source or a local path (link:, file:);
 #   3. a line holds a double quote or a backslash: with YAML's escapes those could spell the words above another way;
 #   4. a line is not in one of the few shapes pnpm writes: a key, a key with a plain or quoted value, a list item, or
-#      a {...} or [...] that closes on its own line. No anchor, alias, tag, comment or control character.
-# A deprecation notice is free text from the registry, so 1 to 3 leave its line out. That is safe only because of 4:
+#      a {...} or [...] that closes on its own line. No anchor, alias, tag, comment or control character;
+#   5. a line is not where pnpm writes it: a section, a depth or a field that is not in the lists of `shapes` below.
+#      `name:` and `version:` in an entry of `packages`, or a version that is another package's (`x: other@1.0.0`),
+#      install that package under this one's name. No dependency here needs such an alias today; one that does is
+#      a change to this script.
+# A deprecation notice is free text from the registry, so 1 to 3 leave its line out. That is safe only because of 4 and 5:
 # inside an open `{`, or after a carriage return, the same line would be more than a notice.
 #
 # The integrity is all that is checked, so whoever names the registry chooses the bytes for an integrity that they
 # also wrote. pnpm reads that from more than the lockfile. So, in the lockfile's folder, this also refuses:
-#   5. any .npmrc and any pnpmfile (a hook can change the registries);
-#   6. a pnpm-workspace.yaml with a setting other than those in SETTINGS below, or none at all: pnpm would then take
-#      the settings of one in a folder above. A new setting is added there, after a look at what it does.
+#   6. any .npmrc and any pnpmfile (a hook can change the registries);
+#   7. a pnpm-workspace.yaml with a setting other than those in SETTINGS below, or none at all: pnpm would then take
+#      the settings of one in a folder above. A new setting is added there, after a look at what it does;
+#   8. a package.json with settings for pnpm (its `pnpm` key), or one that cannot be read.
+#
+# What it cannot tell: that the locked version is the one the ranges would resolve to. An older version of the same
+# package, or a dependency more, still comes from the registry under its own name.
 #
 # dapp/deploy.sh runs this before it installs. CI runs it before each of its two installs.
 #
@@ -35,7 +43,7 @@ export LC_ALL=C
 
 SETTINGS="allowBuilds minimumReleaseAge overrides"
 
-# Prints `line:text` for every line that is not in a shape pnpm writes (4).
+# Prints `line:text` for every line that is not in a shape, or not at a place, that pnpm writes (4, 5).
 shapes() {
   awk -v q="'" '
     BEGIN {
@@ -50,21 +58,70 @@ shapes() {
       entry = "^ +- (" quoted "|" plain ")$"
       # A notice: any text that YAML cannot take for more than one line of text.
       notice = "^    deprecated: (" quoted "|\"([^\"\\\\]|\\\\.)*\"|[^][{}&*!|>%@`\"#,?: " q "-].*)$"
+      # A version of the package itself: it starts with a digit, where an alias starts with a name.
+      own = "^" q "?[0-9]"
+      deps = "^(dependencies|optionalDependencies)$"
     }
+    function odd() { print NR ":" $0 }
     /^$/ { next }
     block && /^      / { next }
     { block = 0 }
-    /^    deprecated: [|>][-+]?$/ { block = 1; next }
-    /^    deprecated: / { if ($0 !~ notice) print NR ":" $0; next }
-    $0 !~ line && $0 !~ entry { print NR ":" $0 }
+    $0 !~ line && $0 !~ entry && !/^    deprecated: / { odd(); next }
+    {
+      match($0, /^ */); depth = RLENGTH / 2
+      # Every step in is one level, under a key without a value: so a depth is a place.
+      if (depth != int(depth) || depth > open) { odd(); next }
+      text = substr($0, RLENGTH + 1)
+      if (text ~ /^- /) { if (depth != 3 || (section "/" field) !~ /^(snapshots\/transitivePeerDependencies|packages\/bundledDependencies)$/) odd(); open = depth; next }
+      # The key ends at the first colon with a space or the end of the line after it, past a quoted key.
+      rest = text; key = ""
+      if (match(text, "^" quoted)) { key = substr(text, 1, RLENGTH); rest = substr(text, RLENGTH + 1) }
+      at = match(rest, /:( |$)/); key = key substr(rest, 1, at - 1); val = substr(rest, at + 2)
+      open = val == "" ? depth + 1 : depth
+    }
+    depth == 0 {
+      section = key
+      if (key !~ /^(lockfileVersion|settings|overrides|importers|packages|snapshots)$/) odd()
+      else if ((val == "") == (key == "lockfileVersion")) odd()
+      next
+    }
+    section == "settings" || section == "overrides" { if (depth != 1 || val == "") odd(); next }
+    depth == 1 { if (val != "" && !(section == "snapshots" && val == "{}")) odd(); next }
+    depth == 2 { field = key }
+    section == "importers" {
+      if (depth == 2) ok = key ~ /^(dependencies|devDependencies|optionalDependencies)$/ && val == ""
+      else if (depth == 3) ok = val == ""
+      else ok = depth == 4 && (key == "specifier" || (key == "version" && val ~ own))
+      if (!ok) odd()
+      next
+    }
+    section == "packages" {
+      if (depth == 2 && key == "deprecated") {
+        if (val ~ /^[|>][-+]?$/) block = 1
+        else if ($0 !~ notice) odd()
+      } else if (depth == 2) {
+        if (key !~ /^(resolution|engines|cpu|os|libc|hasBin|peerDependencies|peerDependenciesMeta|bundledDependencies)$/) odd()
+      } else if (field !~ /^(peerDependencies|peerDependenciesMeta|bundledDependencies)$/) odd()
+      next
+    }
+    section == "snapshots" {
+      if (depth == 2) ok = (key == "optional" && val == "true") || ((key ~ deps || key == "transitivePeerDependencies") && val == "")
+      else ok = depth == 3 && field ~ deps && val ~ own
+      if (!ok) odd()
+      next
+    }
+    { odd() }
   ' "$1"
 }
 
-# Prints what is wrong with the settings beside a lockfile (5, 6).
+# Prints what is wrong with the settings beside a lockfile (6 to 8).
 settings() {
   local dir="$1" file="$1/pnpm-workspace.yaml"
   find "$dir/" -maxdepth 1 \( -iname .npmrc -o -iname '.pnpmfile.*' -o -iname 'pnpmfile.*' \) |
     sed 's|.*/||; s|$| can name another registry|'
+  # As pnpm reads it, with a JSON parser: a key can be written with escapes.
+  node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!p || typeof p !== "object" || Array.isArray(p) || "pnpm" in p) process.exit(1)' \
+    "$dir/package.json" 2>/dev/null || echo "package.json holds settings for pnpm (a \"pnpm\" key), or cannot be read"
   if [ ! -f "$file" ]; then
     echo "pnpm-workspace.yaml is missing: pnpm would take the settings of a folder above"
   elif has_control "$file"; then

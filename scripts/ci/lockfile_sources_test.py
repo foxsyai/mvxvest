@@ -51,6 +51,7 @@ overrides:
   # Another.
   ws@>=8.0.0 <8.23.0: 8.23.0
 """
+PACKAGE = '{"name": "toy", "version": "1.0.0", "dependencies": {"is-number": "7.0.0"}}'
 
 
 class Case(unittest.TestCase):
@@ -60,6 +61,7 @@ class Case(unittest.TestCase):
         self.dir = Path(self._tmp.name)
         self.write("pnpm-lock.yaml", LOCK)
         self.write("pnpm-workspace.yaml", WORKSPACE)
+        self.write("package.json", PACKAGE)
 
     def write(self, name, text):
         (self.dir / name).write_bytes(text.encode())
@@ -112,6 +114,14 @@ class RefusedLockfile(Case):
                 self.entry(f"  is-number@7.0.0: {{\n    deprecated: x, {source},\n    engines: {{node: '>=0.12.0'}}\n    }}\n")
                 self.refused("is-number@7.0.0: {")
 
+    def test_another_package_under_the_name(self):
+        # By its own fields, and by an alias (`string-width-cjs: string-width@4.2.3` is an honest one).
+        self.entry(ENTRY + "    name: other\n    version: 1.0.0\n")
+        self.refused("name: other")
+        alias = LOCK.replace("        version: 7.0.0", "        version: other@1.0.0").replace("  is-number@7.0.0:", "  other@1.0.0:")
+        self.write("pnpm-lock.yaml", alias)
+        self.refused("version: other@1.0.0")
+
     # From here on: read in the YAML rules, not installed with pnpm.
     def test_a_carriage_return_after_a_notice(self):
         self.entry(f"  is-number@7.0.0:\n    deprecated: x\r    {self.SOURCE}\n")
@@ -132,6 +142,29 @@ class RefusedLockfile(Case):
             with self.subTest(line=line):
                 self.entry(f"{line}\n    deprecated: x, {self.SOURCE}}}\n")
                 self.refused("x@1.0.0")
+
+    def test_an_alias_below_a_dependency(self):
+        for name in ["other@1.0.0", "'@other/x@1.0.0'", "/other@1.0.0"]:
+            with self.subTest(name=name):
+                self.write("pnpm-lock.yaml", LOCK.replace("  is-number@7.0.0: {}", f"  is-number@7.0.0:\n    dependencies:\n      x: {name}"))
+                self.refused(f"x: {name}")
+
+    def test_a_field_where_its_depth_hides_it(self):
+        for text in [
+            f"  is-number@7.0.0:\n      resolution: {{integrity: {THEIRS}}}\n      name: other\n",
+            f"   is-number@7.0.0:\n     name: other\n",
+            f"  is-number@7.0.0: {{name: other, version: 1.0.0}}\n",
+            ENTRY + "    'name': other\n",
+        ]:
+            with self.subTest(text=text):
+                self.entry(text)
+                self.refused("is-number@7.0.0" if "{name" in text or text.startswith("   ") else "name")
+
+    def test_a_section_pnpm_does_not_write_here(self):
+        for section in ["pnpmfileChecksum: sha256-x", "patchedDependencies:", "'packages':", "catalogs:"]:
+            with self.subTest(section=section):
+                self.write("pnpm-lock.yaml", LOCK + f"\n{section}\n")
+                self.refused(section)
 
     def test_an_address_as_a_version(self):
         self.write("pnpm-lock.yaml", LOCK.replace("version: 7.0.0", "version: https://example.invalid/x.tgz"))
@@ -168,6 +201,20 @@ class RefusedSettings(Case):
             with self.subTest(text=text):
                 self.write("pnpm-workspace.yaml", text)
                 self.refused("pnpm-workspace.yaml")
+
+    def test_settings_in_the_package_file(self):
+        # A configDependency is a package of its own that pnpm installs before all others.
+        for text in [
+            PACKAGE[:-1] + ', "pnpm": {"configDependencies": {"other": "1.0.0+' + THEIRS + '"}}}',
+            PACKAGE[:-1] + ', "\\u0070npm": {}}',
+            "not json",
+            "[]",
+        ]:
+            with self.subTest(text=text):
+                self.write("package.json", text)
+                self.refused("package.json")
+        (self.dir / "package.json").unlink()
+        self.refused("package.json")
 
     def test_no_workspace_file(self):
         # pnpm then takes the settings, and the lockfile, of one in a folder above.
