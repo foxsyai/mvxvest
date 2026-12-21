@@ -251,6 +251,22 @@ jobs:
       - name: The signed release tools
         working-directory: .
         run: node --test scripts/release/tests/*.test.mjs
+      # The build of a release runs the packages' code in namespaces, as an ordinary user. Ubuntu 24.04 keeps such a
+      # user from making them until this setting is off; it is this throwaway runner's alone.
+      - name: The sandbox of the release build
+        working-directory: .
+        env:
+          MVXVEST_SANDBOX_REQUIRED: '1'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node --test scripts/release/tests/sandbox.test.mjs
+      - name: The real nginx follows no link out of a site
+        working-directory: .
+        env:
+          NGINX_TEST_REQUIRED: '1'
+        run: |
+          docker pull --quiet nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de # 1.29-alpine
+          python3 scripts/ci/nginx_symlinks_test.py
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for. The review workflow as
       # mvxsafe's: its runs, its clean-up and hand check, the discussion and the diff the reviewer reads. Every
@@ -280,6 +296,8 @@ jobs:
           python3 scripts/ci/lockfile_sources_test.py
           python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
           python3 scripts/ci/audit6_funds_fnd_04_stale_proposal_test.py
+          python3 scripts/ci/audit8_nr24_contract_owner_proof_test.py
+          python3 scripts/ci/audit8_nr25_perform_uses_up_action_test.py
 
   secrets:
     needs: gate
