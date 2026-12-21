@@ -1,7 +1,9 @@
 # CI for mvxvest, as foxsyai/foxleague-agent runs it (ported 15 Oct 2026). It runs when a maintainer marks a pull
 # request into main as a merge candidate with the label merge-check (adding a label needs triage or write access),
-# on every push to main and on demand. Opening or updating a pull request starts nothing, so nobody can spend the
-# project's CI minutes by opening pull requests.
+# on every push to main and on demand. Opening or updating a pull request that leaves the workflows alone starts
+# nothing. One that changes this file or adds a workflow runs its own copy at once, and no file here can stop it:
+# only the setting "Require approval for all external contributors" (Settings, Actions, General) keeps strangers
+# from spending the project's CI minutes. A maintainer then also approves the run after adding the label.
 #
 # The pull request's code runs here under the plain pull_request event: GitHub's sandbox for it, with no secret and
 # a read-only token. The result reaches main as the commit status "mvxvest/ci", posted by the checks GitHub App
@@ -249,6 +251,22 @@ jobs:
       - name: The signed release tools
         working-directory: .
         run: node --test scripts/release/tests/*.test.mjs
+      # The build of a release runs the packages' code in namespaces, as an ordinary user. Ubuntu 24.04 keeps such a
+      # user from making them until this setting is off; it is this throwaway runner's alone.
+      - name: The sandbox of the release build
+        working-directory: .
+        env:
+          MVXVEST_SANDBOX_REQUIRED: '1'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node --test scripts/release/tests/sandbox.test.mjs
+      - name: The real nginx follows no link out of a site
+        working-directory: .
+        env:
+          NGINX_TEST_REQUIRED: '1'
+        run: |
+          docker pull --quiet nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de # 1.29-alpine
+          python3 scripts/ci/nginx_symlinks_test.py
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for. The review workflow as
       # mvxsafe's: its runs, its clean-up and hand check, the discussion and the diff the reviewer reads. Every
@@ -259,19 +277,28 @@ jobs:
         run: |
           python3 scripts/ci/audit5_ops_release_path_test.py
           python3 scripts/ci/audit5_web_nginx_test.py
+          python3 scripts/ci/deploy_leftovers_test.py
           python3 scripts/ci/audit5_ops_docs_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-02_runbook_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-03_fork_ci_status_test.py
+          python3 scripts/ci/run_base_branch_test.py
+          python3 scripts/ci/run_base_change_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-04_scheduled_audit_test.py
           python3 scripts/ci/daily_failure_issue_test.py
+          python3 scripts/ci/daily_checks_hang_test.py
+          python3 scripts/ci/ci_minutes_setting_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-08_review_steering_test.py
           python3 scripts/ci/review_workflow_test.py
           python3 scripts/ci/actions_runtime_test.py
           python3 scripts/ci/scenario_runner_install_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-09_after_tamper_test.py
           python3 scripts/ci/audit6_funds_fnd_01_recovery_proof_test.py
+          python3 scripts/ci/hook_install_test.py
+          python3 scripts/ci/lockfile_sources_test.py
           python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
           python3 scripts/ci/audit6_funds_fnd_04_stale_proposal_test.py
+          python3 scripts/ci/audit8_nr24_contract_owner_proof_test.py
+          python3 scripts/ci/audit8_nr25_perform_uses_up_action_test.py
 
   secrets:
     needs: gate

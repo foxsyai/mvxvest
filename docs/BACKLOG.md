@@ -13,7 +13,7 @@ Agreed work not done yet, roughly in order. The launch plan comes first; see [DE
 7. ~~**New pictures for How it works**~~ Done on 14 Oct 2026 (all 22), taken with a fresh devnet-only wallet (`WALLET=erd1... node dapp/scripts/capture/guide.mjs`), so no picture shows a wallet with a history (third audit, O1). This also retakes the pictures that still show the old wording (W5). Needs Sebastian's xPortal for the four approvals.
 
 8. ~~**Agent review and CI as merge gates, on mvxvest and mvxsafe**~~ (Sebastian, 14 Oct 2026). Live on both repositories since 15 Oct 2026. Ported from foxsyai/foxleague-agent's setup:
-   - CI and a Claude Code review (Opus 5.5, effort xhigh) start only when a maintainer adds the label `merge-check`, so nobody can spend tokens or CI minutes by opening pull requests;
+   - CI and a Claude Code review (Opus 5.5, effort xhigh) start only when a maintainer adds the label `merge-check`, so nobody can spend the review's tokens by opening pull requests. CI minutes need the repository's setting "Require approval for all external contributors" as well: a pull request that changes `ci.yml` or adds a workflow runs its own copy as soon as it is opened;
    - the reviewer's settings, verdict script and workspace gate come from main; it only reads and comments; a pull request that changes CI or the review is checked by hand;
    - a small GitHub App posts the `ci` and `review` results; a ruleset makes main require a pull request with one approval and both results, admins may bypass; no force push or deletion for anyone;
    - the reviewer's prompt is written for each project (the vesting contract and its money paths; the multisig and signing).

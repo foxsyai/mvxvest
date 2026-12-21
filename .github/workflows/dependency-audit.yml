@@ -43,7 +43,8 @@ jobs:
         with:
           node-version: 22
       - name: No high advisory in what ships
-        run: pnpm audit --prod --audit-level=high
+        # A limit of its own: a job that GitHub cancels at timeout-minutes is not a failed one, and opens no issue.
+        run: timeout -k 10 5m pnpm audit --prod --audit-level=high
 
   # When the audit fails, say so in an issue: a new one, or a comment on the one this job opened before and nobody
   # has closed yet (an issue someone else opened with the same title does not count). `needs: audit` waits for both

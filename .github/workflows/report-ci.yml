@@ -59,13 +59,43 @@ jobs:
             # head can also be offered to another branch of this repository, whose merge with it may carry that
             # branch's ci.yml. So the head must carry main's .github (every file, compared by its hash): its pull
             # request into main then ran main's ci.yml, which runs only for pull requests into main. A head
-            # behind main's .github is updated to main first.
+            # behind main's .github is updated to main first. That the run was for that pull request is the next step's.
             github_of() { gh api "repos/$GITHUB_REPOSITORY/contents/.github?ref=$1" --jq '[.[] | "\(.name) \(.sha)"] | sort | join(",")'; }
             main_github=$(github_of main) || main_github=""
             head_github=$(github_of "$SHA") || head_github=""
             [[ -n "$main_github" && "$head_github" == "$main_github" ]] ||
               { echo "::error::the head's .github is not main's: update the branch to main, then add merge-check again"; exit 1; }
           fi
+
+      # GitHub runs the ci.yml of a pull request's merge with its base, so a pull request of the same head into a
+      # branch whose ci.yml always passes gives a green run too. The event does not say which pull request the run
+      # was for, so none of this head may go into another branch, not even a closed one. Matched by the head's branch
+      # as well as its commit: a commit pushed after the run started moves the pull request's head.
+      # Nor may the base have been moved to main after the run was created, or in the ten minutes before: GitHub makes
+      # the run and its merge commit a little after the event.
+      - name: No other base branch can have given the run its ci.yml
+        if: ${{ github.event.workflow_run.event == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          CREATED: ${{ github.event.workflow_run.created_at }}
+        run: |
+          # The filter reads the names from env: a branch name may hold a quote. A deleted fork has no repository
+          # here: its pull requests match by the commit alone, or an old one from a branch of a common name (patch-1)
+          # would refuse everyone's branch of that name for good.
+          pulls=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&per_page=100" --paginate --jq '.[]
+            | select((.head.sha == env.SHA and (.head.repo == null or .head.repo.full_name == env.HEAD_REPO))
+                or (.head.ref == env.HEAD_BRANCH and .head.repo.full_name == env.HEAD_REPO))
+            | "\(.number) \(.base.ref)"')
+          while read -r number base; do
+            [[ "$base" == main ]] || { echo "::error::pull request #$number of this head goes into '$base', not main: push a new commit on a new branch and open its pull request into main"; exit 1; }
+            moved=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/events?per_page=100" --paginate --jq '.[]
+              | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded")
+              | select((.created_at | fromdateiso8601) > (env.CREATED | fromdateiso8601) - 600) | .created_at')
+            [[ -z "$moved" ]] || { echo "::error::the base branch of pull request #$number changed around or after the start of this run: ten minutes after the change, remove merge-check and add it again"; exit 1; }
+          done <<<"$pulls"
 
       - name: The App's token, for commit statuses only
         id: app

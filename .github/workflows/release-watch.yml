@@ -10,6 +10,8 @@
 #
 # verify.mjs exits 1 when something differs and 2 when something could not be checked; both are red. Until the
 # first signed release is published it exits 2, "no signed release found". It reads only public pages and APIs.
+# What waits for the network has a limit of its own, `timeout`, shorter than its job's: GitHub cancels a job that
+# passes timeout-minutes, and `report` runs after a failed job, not after a cancelled one.
 # GitHub turns a schedule off after 60 days without activity in a public repository; Actions then says so.
 name: release watch
 
@@ -35,7 +37,7 @@ jobs:
         with:
           node-version: 22
       - name: Both sites serve the newest signed release and the chain is what it says
-        run: node scripts/release/verify.mjs
+        run: timeout -k 10 12m node scripts/release/verify.mjs
 
   certificates:
     name: the certificates are renewed
@@ -49,7 +51,7 @@ jobs:
         run: |
           late=0
           for host in mvxvest.io www.mvxvest.io devnet.mvxvest.io; do
-            end=$(echo | openssl s_client -connect "$host:443" -servername "$host" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | sed -n 's/^notAfter=//p')
+            end=$(echo | timeout -k 5 30 openssl s_client -connect "$host:443" -servername "$host" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | sed -n 's/^notAfter=//p')
             if [[ -z "$end" ]]; then echo "::error::$host: no certificate could be read"; late=1; continue; fi
             left=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
             echo "$host: ends $end, $left days left"
