@@ -20,17 +20,24 @@ const OTHER = 'erd1qqqqqqqqqqqqqpgqqurswpc8qurswpc8qurswpc8qurswpc8qurs49w2y5';
 let listed: Record<string, unknown>[] = [];
 const asked: string[] = [];
 
+/** As the API on main answered: every transaction of the account, whoever sent it. */
+let ignoresSender = false;
+/** Runs after each page is read: a failure that lands between two reads. */
+let afterRead: () => void = () => undefined;
+
 jest.mock('../network', () => ({
   api: async (path: string) => {
     asked.push(path);
     if (path.startsWith('/nfts/')) return {};
     const query = new URLSearchParams(path.split('?')[1]);
-    const sender = query.get('sender');
+    const sender = ignoresSender ? null : query.get('sender');
     const from = Number(query.get('from') ?? 0);
     const size = Number(query.get('size') ?? 25);
-    return listed
+    const page = listed
       .filter((tx) => !sender || tx.sender === sender)
       .slice(from, from + size);
+    afterRead();
+    return page;
   }
 }));
 
@@ -45,9 +52,18 @@ const unbooked = (n: number, sender: string) => ({
   results: []
 });
 
+/** Another refused claim of this wallet: the fixture under another hash. */
+const refusedAgain = (n: number, sender = WALLET) => ({
+  ...bounced,
+  txHash: `refused-${sender === WALLET ? 'own' : 'foreign'}-${n}`,
+  sender
+});
+
 beforeEach(() => {
   listed = [];
   asked.length = 0;
+  ignoresSender = false;
+  afterRead = () => undefined;
 });
 
 describe('a refused payout stays on the notice', () => {
@@ -83,5 +99,37 @@ describe('a refused payout stays on the notice', () => {
     expect(
       asked.filter((path) => path.includes('/transactions')).length
     ).toBeLessThanOrEqual(8);
+  });
+
+  // The review of #48.
+  it('lists a refused payout once when a new failure moves the pages between two reads', async () => {
+    listed = [
+      ...Array.from({ length: 24 }, (_, n) => unbooked(n, WALLET)),
+      bounced,
+      ...Array.from({ length: 5 }, (_, n) => unbooked(100 + n, WALLET))
+    ];
+    let reads = 0;
+    afterRead = () => {
+      reads += 1;
+      if (reads === 1) listed = [unbooked(999, WALLET), ...listed];
+    };
+    const refused = await refusedPayouts(WALLET);
+    expect(refused.map((r) => r.txHash)).toEqual([bounced.txHash]);
+  });
+
+  it('leaves out what another address sent, also when the API ignores sender', async () => {
+    ignoresSender = true;
+    listed = [refusedAgain(1, OTHER), bounced];
+    const refused = await refusedPayouts(WALLET);
+    expect(refused.map((r) => r.txHash)).toEqual([bounced.txHash]);
+  });
+
+  it('stops after a page of refused payouts', async () => {
+    listed = Array.from({ length: 30 }, (_, n) => refusedAgain(n));
+    const refused = await refusedPayouts(WALLET);
+    expect(asked.filter((path) => path.includes('/transactions'))).toHaveLength(
+      1
+    );
+    expect(refused).toHaveLength(25);
   });
 });
