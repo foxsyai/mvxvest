@@ -163,7 +163,11 @@ const VestingView = () => {
   const stamping = useKeyStamping();
   const v = data.data?.v;
   const token = useToken(v?.token);
-  const { shortfall, failed: shortfallUnread } = useDeficit(v?.token);
+  const {
+    shortfall,
+    failed: shortfallUnread,
+    reload: rereadDeficit
+  } = useDeficit(v?.token);
   // What this action would pay this wallet, if anything.
   const pays =
     v &&
@@ -174,7 +178,8 @@ const VestingView = () => {
   const payout = usePayoutCheck(
     address,
     action ? (pays ? [pays] : []) : null,
-    action
+    action,
+    signing.started(address)
   );
 
   const buildClaim = useCallback(
@@ -193,14 +198,18 @@ const VestingView = () => {
   );
   // The figures go on following the chain while the page stays open: a buyer
   // reads it right before paying, while a seller may have claimed meanwhile
-  // (sixth audit, A6-RED-05). The vesting and who holds its keys are asked
-  // anew; the history comes through the cache. Not while a signing panel is
-  // open: what it is about to sign must not change under it.
+  // (sixth audit, A6-RED-05). The vesting, who holds its keys,
+  // whether the contract holds what it owes and what the issuer has done to
+  // the token (eighth audit, nr 6 and 8) are asked anew; the history comes
+  // through the cache. Not while a signing panel is open: what it is about to
+  // sign must not change under it.
   const collections = data.data?.collections;
   useReread(
     () => {
       data.reload();
       history.reload();
+      rereadDeficit();
+      token.reload();
     },
     v && collections
       ? [
@@ -208,7 +217,9 @@ const VestingView = () => {
           `/nfts/${keyId(collections.claim, v.claimNonce)}`,
           v.cancelNonce
             ? `/nfts/${keyId(collections.cancel, v.cancelNonce)}`
-            : ''
+            : '',
+          `getDeficit:${JSON.stringify([v.token])}`,
+          `/tokens/${v.token}`
         ]
       : [],
     action !== null
@@ -568,6 +579,13 @@ const VestingView = () => {
           </Notice>
         )}
         {token.known && <IssuerPowers token={token} />}
+        {token.outdated && (
+          <Notice tone='warn'>
+            It could not be checked what the issuer of {token.ticker} has done
+            to it since this page last read it: the network did not answer. A
+            pause or a transfer role set since then does not show here.
+          </Notice>
+        )}
         {(canClaim || holdsCancel) && !action && (
           <div className='flex flex-wrap gap-2'>
             {canClaim && <Button onClick={() => start('claim')}>Claim</Button>}

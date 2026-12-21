@@ -23,7 +23,7 @@ scripts need Node 22 or later and pnpm. The [README](README.md#build-and-test) h
 xEGLD for trying things comes from the [devnet wallet's faucet](https://devnet-wallet.multiversx.com).
 
 ```bash
-git config core.hooksPath .githooks   # refuses staged secrets
+bash scripts/install-hook.sh   # refuses staged secrets
 cd dapp && pnpm install && pnpm start-devnet
 ```
 

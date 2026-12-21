@@ -72,7 +72,9 @@ const HEADER_VALUE = /^[\x20-\x7e]{1,4096}$/;
 const CACHE = /^(no-cache|max-age=\d{1,10})$/;
 const IMAGE = /^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$/;
 // A path as the site serves it: plain segments, no climbing out, nothing a URL
-// would read differently from the file name.
+// would read differently from the file name. Not a name every object has either
+// (constructor, __proto__): the lists of files here are plain objects, where such
+// a file would vanish or pass as listed.
 const SEGMENT = /^[A-Za-z0-9._@+-]+$/;
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -94,6 +96,7 @@ export const isSafePath = (path) =>
   typeof path === 'string' &&
   path.length > 0 &&
   path.length <= 300 &&
+  !(path in Object.prototype) &&
   path.split('/').every((part) => SEGMENT.test(part) && part !== '.' && part !== '..');
 
 // --- the one byte form ----------------------------------------------------------
@@ -198,7 +201,7 @@ const checkSite = (network, site) => {
     if (!(needed in files)) fail(`does not list ${needed} in ${where}`);
   }
   for (const name of site.page.names) {
-    if (typeof name !== 'string' || !name.startsWith('/') || !(name.slice(1) in files)) {
+    if (typeof name !== 'string' || !name.startsWith('/') || !Object.hasOwn(files, name.slice(1))) {
       fail(`says the page names ${String(name).slice(0, 60)}, which ${where} does not list`);
     }
   }
@@ -280,12 +283,15 @@ export const isManifestError = (error) => error instanceof ManifestError;
 /**
  * Every file under `dir`, by its path with forward slashes, with its sha256 and
  * size. Refuses a link or anything else that is not a plain file or folder: a
- * link would ship a file of the machine that built it.
+ * link would ship a file of the machine that built it. Refuses a folder with no
+ * file in it too: no list would name it, and rsync would upload it.
  */
 export const hashTree = (dir) => {
   const found = {};
   const walk = (folder, prefix) => {
-    for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const entries = readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+    if (prefix && !entries.length) throw new Error(`the folder ${prefix} holds no file`);
+    for (const entry of entries) {
       const full = join(folder, entry.name);
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       const stat = lstatSync(full);
@@ -313,22 +319,57 @@ export const fileList = (sites) =>
     .map(([path, hash]) => `${hash}  ${path}\n`)
     .join('');
 
+/** Where `pattern` (a global one) first matches from `at` on: [start, end], or null. */
+const find = (text, pattern, at) => {
+  pattern.lastIndex = at;
+  const match = pattern.exec(text);
+  return match && [match.index, pattern.lastIndex];
+};
+
+/**
+ * Every stretch of a text from `open` to the first `close` after it, as [start, end]. An `open` with no
+ * `close` ends the search, as none after it has one either: one pattern for both would read the rest of
+ * the text again for each, and a hostile page of a few hundred KiB would take minutes.
+ */
+const stretches = function* (text, open, close) {
+  for (let at = 0; ; ) {
+    const from = find(text, open, at);
+    const to = from && find(text, close, from[1]);
+    if (!to) return;
+    at = to[1];
+    yield [from[0], at];
+  }
+};
+
 /**
  * What a page names: every src and href, then its scripts in order (the address
  * of each; "inline" for one written into the page).
  */
 export const pageNames = (html) => {
-  const text = String(html).replace(/<!--[\s\S]*?-->/g, '');
+  const whole = String(html);
+  let text = '';
+  let kept = 0;
+  for (const [start, end] of stretches(whole, /<!--/g, /-->/g)) {
+    text += whole.slice(kept, start);
+    kept = end;
+  }
+  text += whole.slice(kept);
   const names = new Set();
-  for (const match of text.matchAll(/<[a-z][^>]*>/gi)) {
-    for (const attr of match[0].matchAll(/\s(src|href)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+  for (const [start, end] of stretches(text, /<[a-z]/gi, />/g)) {
+    for (const attr of text.slice(start, end).matchAll(/\s(src|href)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
       names.add(attr[3] ?? attr[4] ?? attr[5]);
     }
   }
-  const scripts = [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].map((match) => {
-    const src = /\ssrc\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(match[1]);
-    return src ? (src[2] ?? src[3] ?? src[4]) : 'inline';
-  });
+  const scripts = [];
+  for (let at = 0; ; ) {
+    const open = find(text, /<script\b/gi, at);
+    const tagEnd = open && find(text, />/g, open[1]);
+    const close = tagEnd && find(text, /<\/script\s*>/gi, tagEnd[1]);
+    if (!close) break;
+    at = close[1];
+    const src = /\ssrc\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(text.slice(open[1], tagEnd[0]));
+    scripts.push(src ? (src[2] ?? src[3] ?? src[4]) : 'inline');
+  }
   return { names: [...names].sort(), scripts };
 };
 

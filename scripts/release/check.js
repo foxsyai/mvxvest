@@ -12,6 +12,7 @@ import { blake2b256Hex } from './blake2b.js';
 import {
   BESIDE,
   CODE_METADATA,
+  MAX_MANIFEST_BYTES,
   NETWORKS,
   REPOSITORY,
   checkSignatures,
@@ -25,18 +26,48 @@ import {
   sha256
 } from './manifest.js';
 
-export const MAX_FILE_BYTES = 16 << 20;
-/** The routes compared with the document: the root and one deep route of the app. */
-export const ROUTES = ['/', '/vesting/1'];
+/**
+ * How much of an answer is read where the release's own file is smaller: enough to name a changed file by
+ * its hash, little enough for whatever a site sends in its place.
+ */
+const SPARE_BYTES = 512 << 10;
+/** How long one request may take, to the last byte of its answer, and how many times that the whole check may. */
+export const REQUEST_SECONDS = 60;
+const WHOLE_CHECK = 10;
+/** How many names from outside the release are reported one by one: a changed page can hold any number. */
+const NAMES_TOLD = 20;
+/**
+ * The routes compared with the document: the root, one deep path that is no
+ * route, and the first part of every route of the app
+ * (dapp/src/localConstants/routes/routeNames.enums.ts). A server that answers
+ * routes from folders (`$uri/` in try_files) redirects the bare name of one, so
+ * a page added at any depth under a route shows here.
+ */
+export const ROUTES = ['/', '/vesting/1', '/create', '/mine', '/created', '/guide', '/v', '/t', '/a', '/k'];
 /** The note the owners' multisig sends to anchor the release keys (docs/RELEASING.md). */
 export const ANCHOR_NOTE = 'mvxvest-release-keys';
+
+/** The longest text of a finding: a site may put a MiB where a number belongs. */
+const MOST_CHARS = 4000;
+
+/**
+ * A text as one line that only shows: a site, an API or an error that quotes them may hold escape codes that
+ * rewrite a terminal, new lines, marks that turn the reading order, or "##[", which GitHub Actions reads as a
+ * command anywhere in a line ("::" only at its start, where every line here has the tool's own words).
+ */
+export const plain = (text) =>
+  String(text)
+    .slice(0, MOST_CHARS)
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`)
+    .replaceAll('##[', '##\\[');
 
 export class Report {
   constructor(log = () => {}) {
     this.findings = [];
     this.log = log;
   }
-  add(kind, code, text) {
+  add(kind, code, said) {
+    const text = plain(said);
     this.findings.push({ kind, code, text });
     const mark = { ok: 'ok  ', note: 'note', different: 'DIFFERENT', unknown: 'COULD NOT CHECK' }[kind];
     this.log(`  ${mark}  ${text}`);
@@ -64,11 +95,38 @@ export class Report {
 const short = (hex) => `${String(hex).slice(0, 12)}...`;
 const urlOf = (base, path) => `${base}/${path.split('/').map(encodeURIComponent).join('/')}`;
 
-/** The bytes of an answer, refused past `limit`. */
-const bodyOf = async (response, limit = MAX_FILE_BYTES) => {
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > limit) throw new Error(`the answer is larger than ${limit} bytes`);
-  return bytes;
+class TooLarge extends Error {}
+
+/** The bytes of an answer, counted as they come: past `limit` the rest is not read. */
+export const bodyOf = async (response, limit) => {
+  const parts = [];
+  let size = 0;
+  for await (const part of response.body ?? []) {
+    size += part.length;
+    if (size > limit) throw new TooLarge(`the answer is larger than ${limit} bytes`);
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+};
+
+/**
+ * The same fetcher and pause, held to a time: `seconds` for a request with its whole answer and ten times
+ * that for the check. After that every request fails at once, so what is left is reported as not checked
+ * and a site that answers slowly on purpose cannot keep the check from its summary.
+ */
+export const withinTime = ({ fetcher, pause, seconds = REQUEST_SECONDS }) => {
+  const whole = seconds * WHOLE_CHECK;
+  const end = performance.now() + whole * 1000;
+  const left = () => end - performance.now();
+  return {
+    fetcher: async (url, init) => {
+      if (left() <= 0) throw new Error(`the check ran out of its ${whole} seconds`);
+      return fetcher(url, { ...init, signal: AbortSignal.timeout(Math.ceil(Math.min(seconds * 1000, left()))) });
+    },
+    pause: async () => {
+      if (left() > 0) await pause();
+    }
+  };
 };
 
 /** A site's answer for one path, from the site itself: no redirect followed, no compression, no cache. */
@@ -171,6 +229,12 @@ export const readFolderRelease = (dir) => {
 
 // --- a live site ------------------------------------------------------------------------------
 
+/** How much of an answer to read for a file of the release. */
+const roomFor = (file) => Math.max(file.size, SPARE_BYTES);
+
+/** An answer that failed while it was read is still different when its status or its size already is. */
+const isDifferent = (error, response) => error instanceof TooLarge || (response !== undefined && response.status !== 200);
+
 const compareHeaders = (expected, response) => {
   const wrong = [];
   for (const [name, value] of Object.entries(expected)) {
@@ -180,22 +244,32 @@ const compareHeaders = (expected, response) => {
   return wrong;
 };
 
+/** One of the release's two files as a site serves it; null when it serves none or something too large to be it. */
+const servedFile = async (fetcher, url, limit) => {
+  const response = await ask(fetcher, url);
+  if (response.status !== 200) return null;
+  try {
+    return await bodyOf(response, limit);
+  } catch (error) {
+    if (error instanceof TooLarge) return null;
+    throw error;
+  }
+};
+
 /**
  * The release and its signatures as a site serves them beside its files, or
  * null when it serves none (nginx answers an unknown path with the page).
  */
 export const readServedRelease = async (fetcher, base) => {
-  const manifest = await ask(fetcher, `${base}/release.json`);
-  if (manifest.status !== 200) return null;
-  const bytes = await bodyOf(manifest, 1 << 20);
+  const bytes = await servedFile(fetcher, `${base}/release.json`, MAX_MANIFEST_BYTES);
+  if (!bytes) return null;
   try {
     JSON.parse(bytes.toString('utf8'));
   } catch {
     return null;
   }
-  const signatures = await ask(fetcher, `${base}/release.json.sig`);
-  if (signatures.status !== 200) return { bytes, sig: '', from: base };
-  return { bytes, sig: (await bodyOf(signatures, 1 << 16)).toString('utf8'), from: base };
+  const sig = await servedFile(fetcher, `${base}/release.json.sig`, 1 << 16);
+  return { bytes, sig: sig?.toString('utf8') ?? '', from: base };
 };
 
 /**
@@ -221,8 +295,12 @@ export const checkSite = async (report, { manifest, network, base, fetcher, paus
     let bytes;
     try {
       response = await ask(fetcher, urlOf(base, path));
-      bytes = await bodyOf(response);
+      bytes = await bodyOf(response, roomFor(file));
     } catch (error) {
+      if (isDifferent(error, response)) {
+        report.differ('file', `${network} /${path} answered ${response.status}: ${error.message}, not ${short(file.sha256)} (${file.size} bytes)`);
+        continue;
+      }
       unread++;
       report.cannot('file', `${network} /${path} could not be read: ${error?.message ?? error}`);
       continue;
@@ -249,9 +327,10 @@ export const checkSite = async (report, { manifest, network, base, fetcher, paus
   let page;
   for (const route of ROUTES) {
     await pause();
+    let response;
     try {
-      const response = await ask(fetcher, `${base}${route}`);
-      const bytes = await bodyOf(response);
+      response = await ask(fetcher, `${base}${route}`);
+      const bytes = await bodyOf(response, roomFor(files['index.html']));
       if (response.status !== 200 || sha256(bytes) !== files['index.html'].sha256) {
         report.differ('route', `${network} ${route} answers ${response.status} with ${short(sha256(bytes))}, not the release's index.html`);
       }
@@ -262,25 +341,27 @@ export const checkSite = async (report, { manifest, network, base, fetcher, paus
       }
       if (route === '/') page = bytes.toString('utf8');
     } catch (error) {
-      report.cannot('route', `${network} ${route} could not be read: ${error?.message ?? error}`);
+      if (isDifferent(error, response)) report.differ('route', `${network} ${route} answers ${response.status}: ${error.message}, not the release's index.html`);
+      else report.cannot('route', `${network} ${route} could not be read: ${error?.message ?? error}`);
     }
   }
   if (page !== undefined) {
     const { names, scripts } = pageNames(page);
     const origin = new URL(base).origin;
     const outside = names.filter((name) => {
-      let url;
       try {
-        url = new URL(name, `${origin}/`);
+        const url = new URL(name, `${origin}/`);
+        return url.origin !== origin || !Object.hasOwn(files, decodeURIComponent(url.pathname.slice(1)));
       } catch {
+        // No address, or one whose percent signs are broken: no file has that name.
         return true;
       }
-      return url.origin !== origin || !(decodeURIComponent(url.pathname.slice(1)) in files);
     });
-    for (const name of outside) report.differ('page-name', `${network}: the page names ${name.slice(0, 100)}, which is not a file of the release`);
+    for (const name of outside.slice(0, NAMES_TOLD)) report.differ('page-name', `${network}: the page names ${name.slice(0, 100)}, which is not a file of the release`);
+    if (outside.length > NAMES_TOLD) report.differ('page-name', `${network}: the page names ${outside.length - NAMES_TOLD} more that are not files of the release`);
     const extra = scripts.filter((script, i) => script !== site.page.scripts[i]);
     if (scripts.length !== site.page.scripts.length || extra.length) {
-      report.differ('page-script', `${network}: the page runs ${JSON.stringify(scripts)}, not the release's ${JSON.stringify(site.page.scripts)}`);
+      report.differ('page-script', `${network}: the page runs ${JSON.stringify(scripts).slice(0, 2000)}, not the release's ${JSON.stringify(site.page.scripts)}`);
     }
     if (!outside.length && !extra.length && scripts.length === site.page.scripts.length) {
       report.ok('page', `${network}: the page names only files of the release and runs only its ${scripts.length} scripts`);

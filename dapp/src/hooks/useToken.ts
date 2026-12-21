@@ -7,6 +7,8 @@ export type ShownToken = Omit<TokenInfo, 'decimals'> & {
   known: boolean;
   /** The read failed: offer to try again. */
   failed: boolean;
+  /** The last read failed: what is shown is from an earlier one. */
+  outdated: boolean;
   /**
    * The API answered that there is no such token (404): not an outage, so
    * no "try again" (fourth audit, RT1 and WEB-1).
@@ -27,7 +29,14 @@ export const useToken = (identifier: string | undefined): ShownToken => {
     [identifier]
   );
   if (data)
-    return { ...data, known: true, failed: false, missing: false, reload };
+    return {
+      ...data,
+      known: true,
+      failed: false,
+      outdated: Boolean(error),
+      missing: false,
+      reload
+    };
   return {
     identifier: identifier ?? '',
     ticker: identifier ? identifier.split('-')[0] : '',
@@ -35,6 +44,7 @@ export const useToken = (identifier: string | undefined): ShownToken => {
     decimals: undefined,
     known: false,
     failed: Boolean(error),
+    outdated: false,
     missing: (error as { status?: number } | undefined)?.status === 404,
     reload
   };

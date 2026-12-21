@@ -68,7 +68,7 @@ describe('the nginx file, read for a release', () => {
     assert.throws(() => hostRules(NGINX, 'other.example'), /not exactly one/);
     assert.throws(() => parseNginx('server { listen 443;'), /leaves a block open/);
     assert.throws(() => parseNginx('add_header X "y;'), /never closed/);
-    const noFallback = NGINX.replace('location / { try_files $uri $uri/ /index.html; }', 'location / { try_files $uri =404; }');
+    const noFallback = NGINX.replace('location / { try_files $uri /index.html; }', 'location / { try_files $uri =404; }');
     assert.throws(() => hostRules(noFallback, 'mvxvest.io'), /does not answer routes/);
   });
 });

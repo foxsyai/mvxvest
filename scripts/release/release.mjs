@@ -3,8 +3,8 @@
 //
 //   node scripts/release/release.mjs build <version> --notes <file> --ci <sha256> [--previous <dir> | --first]
 //                                    [--key <file>] [--out <dir>] [--repo <clone>]
-//       builds both sites of the tag v<version> in a fresh clone, with no network,
-//       runs the dApp's tests under each network's config, describes every file,
+//       builds both sites of the tag v<version> in a fresh clone, in a sandbox with no
+//       network and none of your files (sandbox.sh), runs the dApp's tests under each network's config, describes every file,
 //       the headers of each host and the contract on chain in release.json. Only
 //       then does it ask for the passphrase and sign. --ci is the sha256 CI printed for the
 //       same commit's files: two builders must agree. The release lands in <dir>
@@ -41,8 +41,10 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -313,10 +315,45 @@ const scrubbedEnv = (work) => ({
   COREPACK_ENABLE_NETWORK: '0'
 });
 
-/** Runs a step; `offline` runs it in a namespace with no network (unshare -rn). */
-const step = (title, command, args, { cwd, env, offline }) => {
-  say(`\n== ${title}${offline ? ' (no network)' : ''}`);
-  const [file, list] = offline ? ['unshare', ['-rn', command, ...args]] : [command, args];
+/**
+ * A command in the build's sandbox (sandbox.sh): no network, no file but the system's programs and the paths
+ * named, no process but its own. It reads nothing and writes to a pipe, so it never holds the terminal that is
+ * asked for the passphrase after the build. Returns [file, arguments].
+ */
+export const sandboxed = (command, args, { root, ro, rw }) => [
+  'bash',
+  [
+    '-o', 'pipefail', '-c', '"$@" </dev/null 2>&1 | cat', 'sandbox',
+    'unshare', '-Urnmpif', '--kill-child', 'bash', join(HERE, 'sandbox.sh'), root,
+    ...ro.flatMap((path) => ['--ro', path]),
+    ...rw.flatMap((path) => ['--rw', path]),
+    '--', command, ...args
+  ]
+];
+
+/**
+ * What the sandbox must show of this machine's node and pnpm, wherever they are installed: the program itself or
+ * the package it belongs to, never a folder of the user around it. `bin` gets a link to each.
+ */
+const toolPaths = (bin) => {
+  mkdirSync(bin);
+  const paths = [];
+  for (const tool of ['node', 'pnpm']) {
+    const file = realpathSync(execFileSync('sh', ['-c', 'command -v "$0"', tool], { encoding: 'utf8' }).trim());
+    symlinkSync(file, join(bin, tool));
+    if (file.startsWith('/usr/')) continue;
+    let folder = dirname(file);
+    while (/\.[cm]?js$/.test(file) && folder !== '/' && !existsSync(join(folder, 'package.json'))) folder = dirname(folder);
+    const isPackage = /\.[cm]?js$/.test(file) && `${homedir()}/`.startsWith(`${folder}/`) === false && folder !== '/';
+    paths.push(isPackage ? folder : file);
+  }
+  return [bin, ...paths];
+};
+
+/** Runs a step; with `sandbox` ({ root, ro, rw }) it runs in there. */
+const step = (title, command, args, { cwd, env, sandbox }) => {
+  say(`\n== ${title}${sandbox ? ' (no network, nothing of this machine but the build)' : ''}`);
+  const [file, list] = sandbox ? sandboxed(command, args, sandbox) : [command, args];
   const run = spawnSync(file, list, { cwd, env, stdio: 'inherit' });
   if (run.status !== 0) throw new Error(`${title} failed (exit ${run.status ?? run.signal})`);
 };
@@ -412,12 +449,12 @@ const build = async (version, options) => {
     throw new Error('write the release outside the repository: deploy.sh refuses a tree with stray files');
   }
   if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} is not empty: a release is written once`);
-  if (spawnSync('unshare', ['-rn', 'true'], { stdio: 'ignore' }).status !== 0) {
-    throw new Error('unshare -rn does not work here: this machine cannot build without network');
+  if (spawnSync('unshare', ['-Urnmpif', 'true'], { stdio: 'ignore' }).status !== 0) {
+    throw new Error('unshare -Urnmpif does not work here: this machine cannot build without network and apart from your files');
   }
   const store = execFileSync('pnpm', ['store', 'path'], { cwd: join(repo, 'dapp'), encoding: 'utf8' }).trim();
 
-  const work = mkdtempSync(join(tmpdir(), 'mvxvest-release-'));
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-release-')));
   const cleanUp = () => rmSync(work, { recursive: true, force: true });
   const interrupted = () => {
     cleanUp();
@@ -425,7 +462,8 @@ const build = async (version, options) => {
   };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, interrupted);
   try {
-    for (const folder of ['home', 'tmp', 'cache', 'config', 'site']) mkdirSync(join(work, folder));
+    const own = ['home', 'tmp', 'cache', 'config', 'jest'].map((folder) => join(work, folder));
+    for (const folder of [...own, join(work, 'site'), join(work, 'root')]) mkdirSync(folder);
     const env = scrubbedEnv(work);
     const src = join(work, 'src');
     // A fresh clone of the commit, never a worktree of the working clone.
@@ -435,6 +473,23 @@ const build = async (version, options) => {
       throw new Error('the fresh clone is not at the tag');
     }
     const dapp = join(src, 'dapp');
+    // Everything the release says about the commit is read here, before any package's code runs: that code can
+    // write dapp/, and git obeys the settings of the clone it runs in.
+    const nginxText = readFileSync(join(src, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+    const ciText = readFileSync(join(src, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const configText = Object.fromEntries(NETWORK_ORDER.map((n) => [n, readFileSync(join(dapp, 'src', 'config', `config.${n}.ts`), 'utf8')]));
+    let contractTag;
+    try {
+      contractTag = git(src, ['describe', '--tags', '--abbrev=0', '--match', 'contract-v*', 'HEAD']);
+    } catch {
+      throw new Error('no contract-v* tag is an ancestor of this commit');
+    }
+    const contractCommit = git(src, ['rev-parse', `refs/tags/${contractTag}^{commit}`]);
+    const bin = join(work, 'bin');
+    const tools = [...toolPaths(bin), ...[corepackHome()].filter((path) => existsSync(path))];
+    const inside = { ...env, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` };
+    const sandbox = { root: join(work, 'root'), ro: [...tools, src], rw: [...own, dapp] };
+    step('node and pnpm start in the sandbox', 'sh', ['-c', 'node --version && pnpm --version'], { cwd: dapp, env: inside, sandbox });
     step('Every package from the registry by its name, version and integrity', 'bash', [join(REPO, 'scripts', 'ci', 'lockfile_sources.sh'), 'pnpm-lock.yaml'], { cwd: dapp, env });
     if (!options.skipAudit) {
       step('No high advisory in what ships (pnpm audit reads the lockfile only)', 'pnpm', ['audit', '--prod', '--audit-level=high'], { cwd: dapp, env });
@@ -443,38 +498,27 @@ const build = async (version, options) => {
     // package code runs while the network is open.
     step('Fetch what the lockfile names into the store', 'pnpm', ['fetch', '--frozen-lockfile', '--store-dir', store], { cwd: dapp, env });
     rmSync(join(dapp, 'node_modules'), { recursive: true, force: true });
-    step('Install exactly the locked packages from the store', 'pnpm', ['install', '--frozen-lockfile', '--offline', '--store-dir', store, '--package-import-method', 'copy'], { cwd: dapp, env, offline: true });
-    step('The store holds what was unpacked', 'pnpm', ['store', 'status', '--store-dir', store], { cwd: dapp, env, offline: true });
+    // No package's code runs in these two (allowBuilds); after them the store is out of reach.
+    const withStore = { ...sandbox, rw: [...sandbox.rw, store] };
+    step('Install exactly the locked packages from the store', 'pnpm', ['install', '--frozen-lockfile', '--offline', '--store-dir', store, '--package-import-method', 'copy'], { cwd: dapp, env: inside, sandbox: withStore });
+    step('The store holds what was unpacked', 'pnpm', ['store', 'status', '--store-dir', store], { cwd: dapp, env: inside, sandbox: withStore });
     for (const network of NETWORK_ORDER) {
-      step(`${network} config`, 'pnpm', ['-s', `copy-${network}-config`], { cwd: dapp, env, offline: true });
+      step(`${network} config`, 'pnpm', ['-s', `copy-${network}-config`], { cwd: dapp, env: inside, sandbox });
       if (!options.skipTests) {
-        step(`The tests under the ${network} config`, 'pnpm', ['-s', 'exec', 'jest', '--bail=0', '--silent', `--cacheDirectory=${join(work, 'jest')}`], { cwd: dapp, env, offline: true });
+        step(`The tests under the ${network} config`, 'pnpm', ['-s', 'exec', 'jest', '--bail=0', '--silent', `--cacheDirectory=${join(work, 'jest')}`], { cwd: dapp, env: inside, sandbox });
       }
-      step(`Build ${network}`, 'pnpm', [`build-${network}`], { cwd: dapp, env, offline: true });
+      step(`Build ${network}`, 'pnpm', [`build-${network}`], { cwd: dapp, env: inside, sandbox });
       checkBuild(join(dapp, 'build'), commit, network);
       renameSync(join(dapp, 'build'), join(work, 'site', network));
     }
 
     say('\n== What the commit says about the hosts and the contract');
-    const nginxText = readFileSync(join(src, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
     const sites = {};
     for (const network of NETWORK_ORDER) sites[network] = describeSite(network, join(work, 'site', network), nginxText);
-    let contractTag;
-    try {
-      contractTag = git(src, ['describe', '--tags', '--abbrev=0', '--match', 'contract-v*', 'HEAD']);
-    } catch {
-      throw new Error('no contract-v* tag is an ancestor of this commit');
-    }
-    const contract = {
-      source: {
-        tag: contractTag,
-        commit: git(src, ['rev-parse', `refs/tags/${contractTag}^{commit}`]),
-        builderImage: builderImageOf(readFileSync(join(src, '.github', 'workflows', 'ci.yml'), 'utf8'))
-      }
-    };
+    const contract = { source: { tag: contractTag, commit: contractCommit, builderImage: builderImageOf(ciText) } };
     say('\n== The contract on chain (API and gateway)');
     for (const network of NETWORK_ORDER) {
-      const facts = configFacts(readFileSync(join(dapp, 'src', 'config', `config.${network}.ts`), 'utf8'), network);
+      const facts = configFacts(configText[network], network);
       contract[network] = await readContract(network, facts, sites[network]);
       say(`${network}: ${facts.address}, code ${contract[network].code.codeHash}, owner ${facts.owner}`);
     }

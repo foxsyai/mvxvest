@@ -7,12 +7,14 @@ import { useAsync } from './useAsync';
  * never "nothing is missing" (fifth audit, RT-3).
  */
 export const useDeficit = (token: string | undefined) => {
-  const { data, error } = useAsync(
+  const { data, error, reload } = useAsync(
     async () => (token ? vesting.deficit(token) : null),
     [token]
   );
   return {
     shortfall: data ? data : undefined,
-    failed: Boolean(token && error && data === undefined)
+    // Also when an earlier read found nothing missing: that was then.
+    failed: Boolean(token && error && !data),
+    reload
   };
 };

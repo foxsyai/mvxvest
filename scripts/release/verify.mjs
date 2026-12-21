@@ -10,6 +10,8 @@
 //   node scripts/release/verify.mjs --key <file>        # trust the keys in another file
 //   node scripts/release/verify.mjs --latest <folder>   # the newest release from a folder, not GitHub
 //   node scripts/release/verify.mjs --no-freshness      # do not ask whether a newer release exists
+//   node scripts/release/verify.mjs --timeout <seconds> # for a slow connection: a request may take this long (60)
+//                                                       # and the whole check ten times that
 //   node scripts/release/verify.mjs --dir <folder> --files <network> [--commit <sha>]
 //       no network at all: the folder's site/<network>/ is exactly the release (deploy.sh)
 //
@@ -31,12 +33,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Report, checkFolder, checkRelease, readFolderRelease, readServedRelease, verifyLive } from './check.js';
-import { NETWORKS, REPOSITORY, keyFingerprint, readPublicKeys } from './manifest.js';
+import { REQUEST_SECONDS, Report, bodyOf, checkFolder, checkRelease, plain, readFolderRelease, readServedRelease, verifyLive, withinTime } from './check.js';
+import { MAX_MANIFEST_BYTES, NETWORKS, REPOSITORY, keyFingerprint, readPublicKeys } from './manifest.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
-const VALUED = ['--dir', '--site', '--key', '--network', '--latest', '--files', '--commit', '--pause'];
+const VALUED = ['--dir', '--site', '--key', '--network', '--latest', '--files', '--commit', '--pause', '--timeout'];
 
 const args = process.argv.slice(2);
 const option = (name) => {
@@ -45,19 +47,22 @@ const option = (name) => {
 };
 const tag = args.find((arg, at) => /^v\d+\.\d+\.\d+$/.test(arg) && !VALUED.includes(args[at - 1]));
 const pauseMs = Number(option('--pause') ?? 120);
-const pause = () => new Promise((done) => setTimeout(done, pauseMs));
+const seconds = Number(option('--timeout') ?? REQUEST_SECONDS);
+if (!(seconds > 0 && seconds <= 3600)) {
+  console.error('COULD NOT CHECK: --timeout is a number of seconds, 3600 at most');
+  process.exit(2);
+}
+const { fetcher, pause } = withinTime({ fetcher: fetch, pause: () => new Promise((done) => setTimeout(done, pauseMs)), seconds });
 const log = (text) => console.log(text);
 
 /** A release's two files from GitHub; null when GitHub has none there. */
 const download = async (base) => {
   const files = [];
   for (const name of ['release.json', 'release.json.sig']) {
-    const response = await fetch(`${base}/${name}`, { redirect: 'follow' });
+    const response = await fetcher(`${base}/${name}`, { redirect: 'follow' });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`${base}/${name} answered ${response.status}`);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > 1 << 20) throw new Error(`${base}/${name} is too large to be a release file`);
-    files.push(bytes);
+    files.push(await bodyOf(response, MAX_MANIFEST_BYTES));
   }
   return { bytes: files[0], sig: files[1].toString('utf8'), from: base };
 };
@@ -104,7 +109,7 @@ const main = async () => {
     else if (tag) release = await fromGitHub(tag);
     else {
       for (const network of networks) {
-        release = await readServedRelease(fetch, option('--site') ?? NETWORKS[network].site);
+        release = await readServedRelease(fetcher, option('--site') ?? NETWORKS[network].site);
         if (release) break;
         console.log(`${option('--site') ?? NETWORKS[network].site} names no signed release (no /release.json).`);
       }
@@ -144,7 +149,7 @@ const main = async () => {
     site: option('--site'),
     anchors,
     latest: args.includes('--no-freshness') ? undefined : () => (option('--latest') ? readFolderRelease(option('--latest')) : fromGitHub('latest')),
-    fetcher: fetch,
+    fetcher,
     pause,
     log,
     heading: (text) => console.log(text)
@@ -156,6 +161,6 @@ const main = async () => {
 };
 
 main().catch((error) => {
-  console.error(`COULD NOT CHECK: ${error?.message ?? error}`);
+  console.error(`COULD NOT CHECK: ${plain(error?.message ?? error)}`);
   process.exit(2);
 });

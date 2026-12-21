@@ -123,8 +123,12 @@ later mainnet action goes through the multisig (mvxsafe), never through a key
 on a laptop. After cloning, enable the hook that refuses staged secrets:
 
 ```sh
-git config core.hooksPath .githooks
+bash scripts/install-hook.sh
 ```
+
+It copies the hook into `.git/hooks`. A clone made before this script has `core.hooksPath` set to the
+versioned folder, which lets a branch you only check out run its own hooks: run the script there too, from
+`main`, before you check out anyone's branch.
 
 CI also scans the history with gitleaks, on main and on every merge candidate.
 

@@ -31,6 +31,16 @@ export interface TokenInfo {
   canChangeOwner?: boolean;
   /** A transfer role is set: only the addresses holding it can move the token. */
   transferRole?: boolean;
+  /**
+   * An address holds a mint role now, which it can keep after the settings that
+   * allowed it were turned off (eighth audit, nr 21).
+   */
+  mintRole?: boolean;
+  /**
+   * Who holds it, and whether each is a smart contract, which mints only what
+   * its code allows (review of the eighth audit's repairs).
+   */
+  mintRoleHolders?: { address: string; contract: boolean }[];
 }
 
 /** "TFOX" from "TFOX-d61b09": the API's ticker is the full id when a token has no assets. */
@@ -44,6 +54,29 @@ export const EGLD_INFO: TokenInfo = {
   decimals: 18,
   verified: true
 };
+
+const isContract = (address: string): boolean => {
+  try {
+    return Address.newFromBech32(address).isSmartContract();
+  } catch {
+    return false;
+  }
+};
+
+const holdersOf = (token: any, name: RegExp) =>
+  (token.roles ?? [])
+    .filter((entry: any) =>
+      (entry?.roles ?? []).some((role: string) => name.test(role))
+    )
+    .map((entry: any) => {
+      const address = typeof entry?.address === 'string' ? entry.address : '';
+      return { address, contract: address !== '' && isContract(address) };
+    });
+
+const hasRole = (token: any, name: RegExp): boolean =>
+  (token.roles ?? []).some((entry: any) =>
+    (entry?.roles ?? []).some((role: string) => name.test(role))
+  );
 
 /** What the API knows about a fungible token; EGLD needs no call. */
 export const tokenInfo = async (identifier: string): Promise<TokenInfo> => {
@@ -66,9 +99,9 @@ export const tokenInfo = async (identifier: string): Promise<TokenInfo> => {
     canChangeOwner: token.canChangeOwner === true,
     // The protocol's ESDTTransferRole; matched loosely, as the API's names
     // of roles vary (ESDTRoleLocalBurn, ESDTRoleBurnForAll).
-    transferRole: (token.roles ?? []).some((entry: any) =>
-      (entry?.roles ?? []).some((role: string) => /transfer/i.test(role))
-    )
+    transferRole: hasRole(token, /transfer/i),
+    mintRole: hasRole(token, /mint/i),
+    mintRoleHolders: holdersOf(token, /mint/i)
   };
 };
 
@@ -362,6 +395,11 @@ export interface TxOutcome {
   status: 'success' | 'fail' | 'invalid' | 'pending' | 'missing';
   /** Pending, and the API does not know the hash at all (yet). */
   unknown?: boolean;
+  /**
+   * Pending or missing: the API calls it failed, but shows nothing that says
+   * the call itself failed (yet). It may have created or paid (nr 23).
+   */
+  unexplained?: boolean;
   /** The contract's or the protocol's reason, when it failed. */
   reason?: string;
   /**
@@ -426,6 +464,26 @@ const bookedIn = (tx: any): BookedKind | undefined => {
   }
   return undefined;
 };
+
+const hasError = (part: any): boolean =>
+  (part.logs?.events ?? []).some(
+    (event: any) => event.identifier === 'signalError'
+  );
+
+/**
+ * Whether the answer shows that the call itself failed: its error in its own
+ * logs, or sent back with what it carried. Across shards the API can say `fail`
+ * before it has the results' logs, and an error on a transfer the contract sent
+ * says the opposite: the contract had already booked the call (eighth audit,
+ * nr 23).
+ */
+const callFailedIn = (tx: any): boolean =>
+  hasError(tx) ||
+  (tx.results ?? []).some((result: any) =>
+    result.returnMessage
+      ? result.receiver !== contractAddress
+      : result.sender !== contractAddress && hasError(result)
+  );
 
 const idFrom = (raw: string) => {
   let value = 0;
@@ -507,6 +565,8 @@ export const outcomeOf = async (hash: string): Promise<TxOutcome> => {
     tx.status;
   if (tx.status === 'invalid') return { status: 'invalid', reason };
   const bounced = bookedIn(tx);
+  if (!bounced && !callFailedIn(tx))
+    return { status: 'pending', unexplained: true };
   const refusal =
     bounced === 'claimed' || bounced === 'cancelled'
       ? refusalIn(tx)
