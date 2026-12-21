@@ -80,6 +80,24 @@ describe('the sandbox of the release build', { skip }, () => {
     assert.ok(!existsSync(join(work, 'src', 'new.txt')));
   });
 
+  it('makes a mount below a shown folder read only too, or does not start', () => {
+    // In namespaces of the test's own, where it may mount: a writable tmpfs in the folder, a space in its name.
+    const inner = join(work, 'src', 'a mount');
+    mkdirSync(inner, { recursive: true });
+    const [file, args] = sandboxed('bash', ['-c', `test -d '${inner}' && ! touch '${inner}/x' 2>/dev/null && echo refused`], { root: join(work, 'root'), ro: [join(work, 'src')], rw: [join(work, 'dapp')] });
+    const start = (path) =>
+      spawnSync('unshare', ['-Urm', 'bash', '-c', `mount -t tmpfs tmpfs '${inner}' && cd '${join(work, 'dapp')}' && "$@"`, 'test', file, ...args], { encoding: 'utf8', env: { PATH: path, HOME: work } });
+    const good = start('/usr/bin:/bin');
+    assert.equal(good.stdout, 'refused\n', good.stderr);
+    // A findmnt that fails.
+    const bin = join(work, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'findmnt'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const bad = start(`${bin}:/usr/bin:/bin`);
+    assert.notEqual(bad.status, 0);
+    assert.equal(bad.stdout, '');
+  });
+
   it('has no network and sees no process but its own', async () => {
     // A server of this machine: outside it answers (the control), in there it does not.
     const server = createServer((socket) => socket.end());

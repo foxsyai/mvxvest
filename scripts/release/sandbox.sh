@@ -32,10 +32,21 @@ shift
 
 # Makes a mount and all below it read only, each with the flags it has: those cannot be taken off in here.
 read_only() {
-  local target flags
+  local mounts target flags
+  # In variables, not through a pipe: a findmnt that fails must end the step, not leave the path writable.
+  mounts="$(findmnt -Rrno TARGET,VFS-OPTIONS "$1")"
   while read -r target flags; do
-    case ",$flags," in *,ro,*) ;; *) mount -o "remount,bind,ro,${flags#rw,}" "$target" ;; esac
-  done < <(findmnt -Rrno TARGET,VFS-OPTIONS "$1")
+    flags=",$flags,"
+    flags="${flags/,rw,/,}"
+    flags="${flags%,}"
+    # findmnt writes a space in a path as \x20.
+    case "$flags," in *,ro,*) ;; *) mount -o "remount,bind,ro$flags" "$(printf '%b' "$target")" ;; esac
+  done <<<"$mounts"
+  mounts="$(findmnt -Rrno VFS-OPTIONS "$1")"
+  if [ -z "$mounts" ] || grep -qvE '(^|,)ro(,|$)' <<<"$mounts"; then
+    echo "sandbox: $1 could not be made read only" >&2
+    exit 1
+  fi
 }
 
 # Shows <path> in the new root: show <ro|rw> <path>
