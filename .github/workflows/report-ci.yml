@@ -82,9 +82,12 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           CREATED: ${{ github.event.workflow_run.created_at }}
         run: |
-          # The filter reads the names from env: a branch name may hold a quote.
+          # The filter reads the names from env: a branch name may hold a quote. A deleted fork has no repository
+          # here: its pull requests match by the commit alone, or an old one from a branch of a common name (patch-1)
+          # would refuse everyone's branch of that name for good.
           pulls=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&per_page=100" --paginate --jq '.[]
-            | select(.head.repo.full_name == env.HEAD_REPO and (.head.sha == env.SHA or .head.ref == env.HEAD_BRANCH))
+            | select((.head.sha == env.SHA and (.head.repo == null or .head.repo.full_name == env.HEAD_REPO))
+                or (.head.ref == env.HEAD_BRANCH and .head.repo.full_name == env.HEAD_REPO))
             | "\(.number) \(.base.ref)"')
           while read -r number base; do
             [[ "$base" == main ]] || { echo "::error::pull request #$number of this head goes into '$base', not main: push a new commit on a new branch and open its pull request into main"; exit 1; }

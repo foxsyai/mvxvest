@@ -115,10 +115,13 @@ class NoOtherBase(unittest.TestCase):
     def test_a_commit_pushed_after_the_run_started_does_not_hide_the_other_pull_request(self):
         self.refused([pull(1, "main", FORK, "one"), pull(2, "other", FORK, "two", sha=LATER)], FORK, "two")
 
+    def test_the_same_commit_from_a_deleted_fork_into_another_branch_is_refused(self):
+        self.refused([pull(1, "main", FORK, "one"), pull(2, "other", None, "two")], FORK, "two")
+
     def test_other_peoples_pull_requests_do_not_matter(self):
-        # The same branch name, or the same commit, in another fork; an old pull request of a deleted fork.
+        # The same branch name, or the same commit, in another fork; the same branch name in a deleted fork.
         others = [pull(2, "other", "someone/vesting", "fix", sha=LATER), pull(3, "other", "someone/vesting", "fix"),
-                  pull(4, "other", None, "fix")]
+                  pull(4, "other", None, "fix", sha=LATER)]
         self.assertEqual(run([pull(1, "main", FORK, "fix"), *others], FORK, "fix"), (0, ""))
 
     def test_a_quote_in_a_branch_name_is_only_a_name(self):
