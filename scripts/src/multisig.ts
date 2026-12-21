@@ -203,7 +203,8 @@ async function ownerProblems(contract: string): Promise<string[]> {
  */
 const RECIPIENT_RULE = [
   "  the recipient is the address the events of the transaction that bounced name, once it can receive",
-  "  another recipient only with proof from that address: a transaction it sent (for a contract: sent by it or by its owner)",
+  "  another recipient only with proof from that address: a transaction it sent",
+  "  (for a contract: sent by the contract; one from its owner counts only when the contract is upgradeable, read on the explorer)",
   "  that names the vesting and this recipient, which each signer reads on the explorer alone; a request or a message is never proof",
   "  nobody is ever asked for recovery words or keys",
 ];
