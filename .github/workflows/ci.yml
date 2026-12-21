@@ -265,6 +265,7 @@ jobs:
           python3 scripts/ci/audit6_ops_A6-OPS-02_runbook_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-03_fork_ci_status_test.py
           python3 scripts/ci/run_base_branch_test.py
+          python3 scripts/ci/run_base_change_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-04_scheduled_audit_test.py
           python3 scripts/ci/daily_failure_issue_test.py
           python3 scripts/ci/ci_minutes_setting_test.py

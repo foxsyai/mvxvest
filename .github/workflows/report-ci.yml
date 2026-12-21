@@ -71,6 +71,8 @@ jobs:
       # branch whose ci.yml always passes gives a green run too. The event does not say which pull request the run
       # was for, so none of this head may go into another branch, not even a closed one. Matched by the head's branch
       # as well as its commit: a commit pushed after the run started moves the pull request's head.
+      # Nor may the base have been moved to main after the run was created, or in the ten minutes before: GitHub makes
+      # the run and its merge commit a little after the event.
       - name: No other base branch can have given the run its ci.yml
         if: ${{ github.event.workflow_run.event == 'pull_request' }}
         env:
@@ -78,6 +80,7 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          CREATED: ${{ github.event.workflow_run.created_at }}
         run: |
           # The filter reads the names from env: a branch name may hold a quote.
           pulls=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&per_page=100" --paginate --jq '.[]
@@ -85,6 +88,10 @@ jobs:
             | "\(.number) \(.base.ref)"')
           while read -r number base; do
             [[ "$base" == main ]] || { echo "::error::pull request #$number of this head goes into '$base', not main: push a new commit on a new branch and open its pull request into main"; exit 1; }
+            moved=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/events?per_page=100" --paginate --jq '.[]
+              | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded")
+              | select((.created_at | fromdateiso8601) > (env.CREATED | fromdateiso8601) - 600) | .created_at')
+            [[ -z "$moved" ]] || { echo "::error::the base branch of pull request #$number changed around or after the start of this run: ten minutes after the change, remove merge-check and add it again"; exit 1; }
           done <<<"$pulls"
 
       - name: The App's token, for commit statuses only
