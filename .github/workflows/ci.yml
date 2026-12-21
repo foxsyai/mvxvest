@@ -270,6 +270,7 @@ jobs:
           python3 scripts/ci/scenario_runner_install_test.py
           python3 scripts/ci/audit6_ops_A6-OPS-09_after_tamper_test.py
           python3 scripts/ci/audit6_funds_fnd_01_recovery_proof_test.py
+          python3 scripts/ci/hook_install_test.py
           python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
           python3 scripts/ci/audit6_funds_fnd_04_stale_proposal_test.py
 
