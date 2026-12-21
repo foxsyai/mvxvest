@@ -609,11 +609,18 @@ export const refusedPayouts = async (
 ): Promise<RefusedPayout[]> => {
   const size = 25;
   const list: any[] = [];
+  // A failure that lands between two reads moves the pages by one: what ended
+  // one page starts the next. Each transaction is kept once.
+  const seen = new Set<string>();
   for (let page = 0; page < REFUSED_PAGES; page++) {
     const batch = await api<any[]>(
       `/accounts/${wallet}/transactions?sender=${wallet}&function=claim,cancel&status=fail&size=${size}&from=${page * size}&withScResults=true&withLogs=true`
     );
-    list.push(...batch.filter((tx) => tx?.sender === wallet));
+    for (const tx of batch) {
+      if (tx?.sender !== wallet || seen.has(tx.txHash)) continue;
+      seen.add(tx.txHash);
+      list.push(tx);
+    }
     const booked = list.filter((tx) => {
       const kind = bookedIn(tx);
       return kind === 'claimed' || kind === 'cancelled';
