@@ -14,6 +14,10 @@
 // time) is refused until the signer adds the word "again", for an honest
 // second one. What could not be read is said, never taken for "none".
 //
+// A review of the first repair found three gaps, tested at the end: EGLD
+// spelled another way was not matched, what could not be read did not stop a
+// perform, and only an equal amount was noticed.
+//
 //   cd scripts && node --import tsx --test src/audit7_nr32_second_payout.test.ts
 //
 // The controls pass on 66785bc; the tests marked FAILS fail there.
@@ -117,7 +121,7 @@ test("FAILS: an honest second payout goes on with the word again, which is said"
   ] as const) {
     assert.equal(result.status, 0, result.all);
     assert.ok(result.out.includes(`data:   ${data}`), result.all);
-    assert.match(result.out, /WARNING: .*equal payout/, "the choice is still visible to who reads the output");
+    assert.match(result.out, /WARNING: .*may be this same one/, "the choice is still visible to who reads the output");
     assert.ok(result.out.includes(HASH));
   }
   assert.match(propose({ events }, "again").out, new RegExp(`data: {3}proposeAsyncCall@[^\\n]*@${AMOUNT}\\n`), "the word is not sent to the contract");
@@ -180,4 +184,78 @@ test("FAILS: the runbook has the signers look for an earlier payout before the v
   assert.match(beforeTheVote, /MAINNET\.md/);
   assert.match(beforeTheVote, /surplusRecovered/);
   assert.match(part, /`again`/);
+});
+
+/** What the contract takes for EGLD (TokenId::new_backwards_compatible, multiversx-sc 0.65.1): all three are EGLD-000000. */
+const EGLD = ["EGLD-000000", "EGLD", ""];
+const recoverEgld = (token: string) => ["recoverSurplus", hex(token), HOLDER, AMOUNT];
+
+test("FAILS (review 1): EGLD is one token however an action or an event spells it", () => {
+  const events = [sent(HOLDER, AMOUNT, "EGLD-000000")];
+  const signed = run(["sign", "7"], { pending: { 7: recoverEgld("EGLD") }, events });
+  assert.notEqual(signed.status, 0, signed.all);
+  assert.ok(signed.all.includes(HASH));
+  assert.match(signed.out, /call recoverSurplus\(EGLD-000000, /, "the signer reads the token the contract takes");
+  for (const spelled of EGLD) {
+    for (const mine of ["EGLD-000000", "EGLD"]) {
+      const { status, all } = run(["sign", "7"], { pending: { 3: recoverEgld(spelled), 7: recoverEgld(mine) } });
+      assert.notEqual(status, 0, `"${mine}" against "${spelled}"\n${all}`);
+      assert.match(all, /action #3/);
+    }
+  }
+  const proposed = run(["propose", "recover-surplus", "EGLD", bech32(HOLDER), "1000000"], { events });
+  assert.notEqual(proposed.status, 0, proposed.all);
+  assert.match(proposed.out, /propose: recoverSurplus\(EGLD-000000, /);
+});
+
+const UNREAD = [{ events: "http" }, { events: "body" }, { getActionLastIndex: "code" }, { "getActionData 03": "http" }];
+
+test("FAILS (review 2): propose and perform refuse when the earlier payouts cannot be read; again does not cover it", () => {
+  for (const fails of UNREAD) {
+    const chain = { pending: { 3: ["pauseCreation"], 7: recover() }, fails };
+    for (const word of [[], ["again"]]) {
+      for (const result of [propose(chain, ...word), run(["perform", "7", ...word], chain)]) {
+        assert.notEqual(result.status, 0, `${JSON.stringify(fails)} ${word}\n${result.all}`);
+        assert.doesNotMatch(result.out, /^ {2}data:/m);
+        assert.match(result.all, /could not be read/);
+        assert.match(result.all, /"unread"/, "the word that goes on is said");
+      }
+    }
+  }
+});
+
+test("FAILS (review 2): the word unread goes on with a WARNING, and does not cover an equal payout", () => {
+  for (const fails of UNREAD) {
+    const { status, out, all } = run(["perform", "7", "unread"], { pending: { 3: ["pauseCreation"], 7: recover() }, fails });
+    assert.equal(status, 0, all);
+    assert.match(out, /WARNING: .*could not be read/);
+    assert.match(out, /data: {3}performAction@07/);
+  }
+  const both = { pending: { 7: recover() }, events: [sent()], fails: { getActionLastIndex: "http" } };
+  assert.notEqual(run(["perform", "7", "unread"], both).status, 0);
+  assert.notEqual(run(["perform", "7", "again"], both).status, 0);
+  const said = run(["perform", "7", "again", "unread"], both);
+  assert.equal(said.status, 0, said.all);
+});
+
+test("FAILS (review 3): an earlier payout to the same recipient needs the word, whatever its amount", () => {
+  const events = [sent(HOLDER, "05")];
+  const refused = run(["perform", "7"], { pending: { 7: recover() }, events });
+  assert.notEqual(refused.status, 0, refused.all);
+  assert.match(refused.all, /same recipient/);
+  assert.equal(run(["perform", "7", "again"], { pending: { 7: recover() }, events }).status, 0);
+  assert.notEqual(run(["sign", "7"], { pending: { 3: recover(HOLDER, "05"), 7: recover() } }).status, 0);
+});
+
+test("FAILS (review 3): a payout of the whole surplus needs the word after any earlier one of the token", () => {
+  const { status, all } = run(["sign", "7"], { pending: { 7: recover(HOLDER, "") }, events: [sent(OTHER, "05")] });
+  assert.notEqual(status, 0, all);
+  assert.match(all, /names no amount/);
+});
+
+test("FAILS (review 3): the tool and the runbook say what the check cannot know", () => {
+  const read = (...path: string[]) => readFileSync(join(import.meta.dirname, "..", "..", ...path), "utf8").replace(/\n\/\/ /g, " ");
+  for (const text of [read("scripts", "src", "multisig.ts"), read("docs", "DEPLOY.md")]) {
+    assert.match(text, /cannot know which bounced transaction an earlier payout answered/);
+  }
 });

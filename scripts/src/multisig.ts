@@ -7,20 +7,25 @@
 //   pnpm tsx src/multisig.ts propose pause | unpause | fee <egld> | tokenfee <bps> | claimfees
 //                                   | display <Claim|Cancel> <png url> <svg url>
 //                                   | recover-bounced <id> <Claim|Cancel> <erd1 to>
-//                                   | recover-surplus <token> <erd1 to> <amount> [again]
+//                                   | recover-surplus <token> <erd1 to> <amount> [again] [unread]
 //                                   | stamping <on|off>
 //   pnpm tsx src/multisig.ts propose-upgrade <erd1 source>
-//   pnpm tsx src/multisig.ts sign <id> [again] | perform <id> [again] | unsign <id> | discard <id>
+//   pnpm tsx src/multisig.ts sign <id> [again] | perform <id> [again] [unread] | unsign <id> | discard <id>
 //   pnpm tsx src/multisig.ts stage          (devnet: deploy the upgrade's source)
 //
 // A proposal counts as its proposer's signature and never lapses: one that
 // will not be carried out is unsigned by each member who signed it, then
 // discarded (sixth audit, A6-FND-04). `status` lists every pending action.
 //
-// A recover-surplus equal to one already sent or still pending is refused:
-// the same bounced payout could go out twice, the second time out of another
-// holder's. `again` at the end of propose, sign and perform is each signer's
-// word that this is a second one (seventh audit, nr 32).
+// A recover-surplus that may have been sent already is refused: the same
+// bounced payout would go out twice, the second time out of another holder's.
+// That is one with the amount or the recipient of a payout of the token
+// already sent or still pending, or where either names no amount. The tool
+// cannot know which bounced transaction an earlier payout answered: it lists
+// them all, and `again` at the end of propose, sign and perform is each
+// signer's word that this is a second one. When the earlier payouts cannot be
+// read, propose and perform refuse and sign warns; `unread` at the end is the
+// word of a signer who read them elsewhere (seventh audit, nr 32).
 //
 // The tool works only through the multisig that owns the vesting contract: it
 // reads the contract's owner from the chain and refuses any other multisig
@@ -59,8 +64,9 @@ if (!Address.isValid(multisigAddress)) throw new Error("Set MVXVEST_MULTISIG to 
 const multisig = Address.newFromBech32(multisigAddress);
 const chainID = network() === "mainnet" ? "1" : network() === "devnet" ? "D" : "T";
 const [command, ...rest] = process.argv.slice(2);
-/** The signer's word that a payout equal to an earlier one is a second one: see earlierPayouts. */
-const again = rest.at(-1) === "again";
+/** The signer's words on a payout: see earlierPayouts. */
+const again = rest.includes("again");
+const unread = rest.includes("unread");
 
 /** Upgradeable and readable, not payable: what mvxvest was deployed with. */
 const CODE_METADATA = "0500";
@@ -236,7 +242,7 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
               "without one recoverSurplus sends the whole surplus, every bounced payout of the token, whoever it was for.",
           );
         }
-        return ["recoverSurplus", [a[0], Address.newFromBech32(a[1]), wholeNumber(a[2], "amount")]];
+        return ["recoverSurplus", [tokenOf(Buffer.from(a[0])).toString(), Address.newFromBech32(a[1]), wholeNumber(a[2], "amount")]];
       },
     };
     const make = calls[action];
@@ -246,8 +252,7 @@ async function proposal(): Promise<{ data: string; perform?: { kind: string; nee
     if (fn === "recoverBouncedKey" || fn === "recoverSurplus") for (const line of RECIPIENT_RULE) console.log(line);
     const [name, ...encoded] = await innerCall(fn, args);
     if (fn === "recoverSurplus") {
-      const [token, , amount] = encoded.map((arg) => Buffer.from(arg, "hex"));
-      const earlier = await earlierPayouts(token, bigOf(amount));
+      const earlier = await earlierPayouts(encoded.map((arg) => Buffer.from(arg, "hex")));
       for (const line of earlier.lines) console.log(line);
       if (earlier.problems.length) throw new Error(`Not proposed:\n  - ${earlier.problems.join("\n  - ")}`);
     }
@@ -374,6 +379,13 @@ const egldText = (units: bigint) => {
 const printable = (bytes: Buffer) =>
   [...bytes].map((b) => (b >= 0x20 && b < 0x7f && b !== 0x5c && b !== 0x22 ? String.fromCharCode(b) : `\\x${b.toString(16).padStart(2, "0")}`)).join("");
 
+/**
+ * The token the contract takes an argument for: an empty one and the old
+ * "EGLD" are EGLD-000000 (TokenId::new_backwards_compatible, multiversx-sc
+ * 0.65.1). Compared and shown only this way.
+ */
+const tokenOf = (arg: Buffer) => (arg.length === 0 || arg.toString("latin1") === "EGLD" ? Buffer.from("EGLD-000000") : arg);
+
 /** The arguments of an mvxvest owner call, in words. */
 function describeArgs(endpoint: string, args: Buffer[]): string {
   const kind = (b?: Buffer) => (bigOf(b ?? Buffer.alloc(0)) === 0n ? "Claim" : "Cancel");
@@ -386,7 +398,7 @@ function describeArgs(endpoint: string, args: Buffer[]): string {
     }
     case "recoverSurplus":
       return [
-        args[0] && printable(args[0]),
+        args[0] && printable(tokenOf(args[0])),
         args[1]?.length === 32 ? bech32Of(args[1]) : `?${args[1]?.toString("hex")}`,
         ...(args[2] ? [`${bigOf(args[2])} units`] : ["all of it"]),
       ].join(", ");
@@ -460,7 +472,7 @@ async function* sentPayouts(token: Buffer): AsyncGenerator<Payout> {
     if (!Array.isArray(events)) throw new Error("the answer is not a list");
     for (const { topics, data, txHash } of events) {
       if (!Array.isArray(topics) || !topics.includes(name)) throw new Error("an event is not what this tool knows");
-      if (topics[0] !== name || topics[1] !== token.toString("hex")) continue;
+      if (topics[0] !== name || !tokenOf(Buffer.from(topics[1] ?? "", "hex")).equals(token)) continue;
       const amount = String(Array.isArray(data) ? data[0] : data);
       if (!/^([0-9a-f]{2})+$/.test(amount) || !/^[0-9a-f]{64}$/.test(topics[2] ?? "")) throw new Error("an event is not what this tool knows");
       yield { amount: BigInt(`0x${amount}`), to: Address.newFromHex(topics[2]).toBech32(), where: `sent in transaction ${txHash}` };
@@ -479,57 +491,72 @@ async function* proposedPayouts(token: Buffer, ownId?: number): AsyncGenerator<P
     const bytes = Buffer.from(data ?? "", "base64");
     if (bytes[0] !== 6) continue;
     const { to, endpoint, args } = decodeCall(bytes);
-    if (to !== contractAddress().toBech32() || endpoint.toString("latin1") !== "recoverSurplus" || !args[0]?.equals(token)) continue;
+    if (to !== contractAddress().toBech32() || endpoint.toString("latin1") !== "recoverSurplus" || !args[0] || !tokenOf(args[0]).equals(token)) continue;
     yield { amount: args[2] && bigOf(args[2]), to: args[1]?.length === 32 ? bech32Of(args[1]) : "?", where: `pending as action #${id}` };
   }
 }
 
 /**
- * Whether a payout equal to this one was already sent or proposed (seventh
- * audit, nr 32). The contract keeps one surplus per token and no record of
- * which bounced payout was sent on, so a second request for the same one is
- * paid out of another holder's. Equal is the token and the amount, whoever
- * receives it: the second request can name another address. Two payouts can
- * also be equal by right, so the signer decides, with `again`.
+ * Whether the payout recoverSurplus(...args) may have been sent or proposed
+ * already (seventh audit, nr 32). The contract keeps one surplus per token and
+ * no record of which bounced payout was sent on, so a second request for the
+ * same one is paid out of another holder's. The amount gives it away whoever
+ * receives it (the second request can name another address), the recipient
+ * whatever the amount (a payout can go out in parts). Two payouts can also be
+ * alike by right, so the signer decides, with `again`. A failed read stops
+ * what makes the payout, unless the signer says `unread`; a signature alone
+ * sends nothing, so `sign` only warns.
  */
-async function earlierPayouts(token: Buffer, amount: bigint, ownId?: number): Promise<{ lines: string[]; problems: string[] }> {
+async function earlierPayouts(args: Buffer[], ownId?: number): Promise<{ lines: string[]; problems: string[] }> {
+  const token = tokenOf(args[0]);
   const shown = printable(token);
+  const to = bech32Of(args[1]);
+  const amount = args[2] && bigOf(args[2]);
   const lines: string[] = [];
-  const equal: string[] = [];
-  const look = async (payouts: AsyncGenerator<Payout>, none: string, unread: string) => {
+  const problems: string[] = [];
+  const alike: string[] = [];
+  const look = async (payouts: AsyncGenerator<Payout>, none: string, failed: string) => {
     let found = false;
     try {
       for await (const payout of payouts) {
         found = true;
         lines.push(`  earlier payout: ${payout.amount === undefined ? "the whole surplus" : `${payout.amount} units`} of ${shown} to ${payout.to}, ${payout.where}`);
-        if (payout.amount === undefined || payout.amount === amount) equal.push(payout.where);
+        const why = [
+          ...(amount === undefined || payout.amount === undefined ? ["one of them names no amount"] : payout.amount === amount ? ["the same amount"] : []),
+          ...(payout.to === to ? ["the same recipient"] : []),
+        ];
+        if (why.length) alike.push(`${payout.where} (${why.join(", ")})`);
       }
       if (!found) lines.push(`  ${none}`);
     } catch (failure) {
-      lines.push(`  WARNING: ${unread} (${(failure as Error).message})`);
+      const what = `${failed} (${(failure as Error).message})`;
+      if (!unread && (command === "propose" || command === "perform")) {
+        problems.push(`${what}. Try again; a signer who has read them there adds the word "unread" at the end of the command ("again" does not cover this)`);
+      } else lines.push(`  WARNING: ${what}${command === "sign" ? '; perform refuses until they are read, or with the word "unread"' : ""}`);
     }
   };
   await look(
     sentPayouts(token),
     `no earlier payout of ${shown} in the contract's events`,
-    `the payouts of ${shown} already sent could not be read, so an equal one may have gone out: try again, or read the contract's surplusRecovered events on the explorer and docs/MAINNET.md first`,
+    `the payouts of ${shown} already sent could not be read, so this one may have gone out: read the contract's surplusRecovered events on the explorer and docs/MAINNET.md`,
   );
   await look(
     proposedPayouts(token, ownId),
     `no other pending proposal pays out ${shown}`,
-    "the multisig's pending proposals could not be read, so an equal payout may be waiting in one: try again, or read them in mvxsafe.io first",
+    "the multisig's pending proposals could not be read, so this payout may be waiting in one: read them in mvxsafe.io",
   );
-  if (!equal.length) return { lines, problems: [] };
-  const what = `an equal payout of ${shown} is already ${equal.join(", ")}`;
-  if (again) return { lines: [...lines, `  WARNING: ${what}; "again" says that this is a second one`], problems: [] };
-  return {
-    lines,
-    problems: [
-      `${what}: the same bounced payout would go out twice, the second time out of another holder's. ` +
-        "It is a second one only if the events of another transaction that bounced show it, or if the earlier one came back too: " +
-        'each signer reads that alone and then adds the word "again" at the end of the command (propose, sign and perform)',
-    ],
-  };
+  if (alike.length) {
+    const what = `an earlier payout of ${shown} may be this same one: ${alike.join("; ")}`;
+    if (again) lines.push(`  WARNING: ${what}. "again" says that this is a second one`);
+    else {
+      problems.push(
+        `${what}. Sent twice, the second comes out of another holder's bounced payout. ` +
+          "It is a second one only if the events of another transaction that bounced show it, or if the earlier one came back too: " +
+          'each signer reads that alone and then adds the word "again" at the end of the command (propose, sign and perform)',
+      );
+    }
+  }
+  return { lines, problems };
 }
 
 /**
@@ -539,7 +566,7 @@ async function earlierPayouts(token: Buffer, amount: bigint, ownId?: number): Pr
  * surplus of 0 answers an empty value; a read that fails answers none.
  */
 async function surplusFacts(args: Buffer[], id: number): Promise<{ lines: string[]; problems: string[] }> {
-  const token = printable(args[0]);
+  const token = printable(tokenOf(args[0]));
   const [surplus] = await queryOrNone("getSurplus", [args[0].toString("hex")], contractAddress());
   if (surplus === undefined || surplus === null) return { lines: [], problems: [`the surplus of ${token} could not be read; try again`] };
   const units = num(surplus);
@@ -560,7 +587,7 @@ async function surplusFacts(args: Buffer[], id: number): Promise<{ lines: string
   if (args[2] && bigOf(args[2]) > units) {
     return { lines, problems: [`${bigOf(args[2])} units is above the surplus of ${units}: the contract would refuse it and the action would be used up`] };
   }
-  const earlier = await earlierPayouts(args[0], args[2] ? bigOf(args[2]) : units, id);
+  const earlier = await earlierPayouts(args, id);
   return { lines: [...lines, ...earlier.lines], problems: earlier.problems };
 }
 
