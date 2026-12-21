@@ -72,6 +72,12 @@ export const TokenFilter = ({
   const tokens = [...counts.entries()].sort(
     (a, b) => a[1] - b[1] || a[0].localeCompare(b[0])
   );
+  // Whoever sends dust decides which tokens come first, so the rest can be
+  // chosen too: by identifier, in a list that reads nothing per token (eighth
+  // audit, nr 22).
+  const rest = tokens
+    .slice(MOST_CHIPS)
+    .sort((a, b) => a[0].localeCompare(b[0]));
   return (
     <div className='flex flex-wrap items-center gap-2'>
       <ChipButton active={value === null} onClick={() => onChange(null)}>
@@ -86,10 +92,22 @@ export const TokenFilter = ({
           onClick={() => onChange(token)}
         />
       ))}
-      {tokens.length > MOST_CHIPS && (
-        <span className='text-xs text-muted'>
-          and {tokens.length - MOST_CHIPS} more tokens
-        </span>
+      {rest.length > 0 && (
+        <select
+          aria-label='More tokens'
+          className='rounded-full border border-line bg-surface px-3 py-1 text-xs text-muted'
+          value={rest.some(([token]) => token === value) ? value! : ''}
+          onChange={(event) => onChange(event.target.value || null)}
+        >
+          <option value=''>
+            and {rest.length} more token{rest.length === 1 ? '' : 's'}
+          </option>
+          {rest.map(([token, count]) => (
+            <option key={token} value={token}>
+              {token} ({count.toLocaleString('en-US')})
+            </option>
+          ))}
+        </select>
       )}
     </div>
   );
