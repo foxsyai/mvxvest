@@ -12,7 +12,8 @@
 //   surplus    getSurplus (2,000,000 units unless set)
 //   signatures the valid signatures of each pending action (1 unless set)
 //   fails      { "<view>" or "<view> <first argument>" or "events": how }: the reads that fail, one of
-//              "http" (429 with a JSON body), "code" (the VM's answer is not ok) or "body" (200 without returnData)
+//              "http" (429 with a JSON body), "code" (the VM's answer is not ok), "body" (200 without returnData) or
+//              "empty" (ok, but no value)
 
 import { Address } from "@multiversx/sdk-core";
 
@@ -27,7 +28,7 @@ interface Chain {
   unfiltered?: boolean;
   surplus?: number;
   signatures?: number;
-  fails?: Record<string, "http" | "code" | "body">;
+  fails?: Record<string, "http" | "code" | "body" | "empty">;
 }
 const chain = JSON.parse(process.env.AUDIT7_CHAIN ?? "{}") as Chain;
 
@@ -52,9 +53,10 @@ const action = ([endpoint, ...args]: string[]) =>
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const failure = (how: "http" | "code" | "body") => {
+const failure = (how: "http" | "code" | "body" | "empty") => {
   if (how === "http") return json({ statusCode: 429, message: "Too Many Requests" }, 429);
   if (how === "code") return json({ returnData: null, returnCode: "execution failed", returnMessage: "stand-in failure" });
+  if (how === "empty") return json({ returnData: [], returnCode: "ok" });
   return json({});
 };
 

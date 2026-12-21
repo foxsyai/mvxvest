@@ -844,22 +844,27 @@ async function status() {
       `WARNING: it does not own the vesting contract ${contract.address}, whose owner is ${owner ?? "(could not be read)"}: this tool refuses to propose, sign or perform through it`,
     );
   }
-  console.log(`quorum ${num((await query("getQuorum"))[0])}`);
+  console.log(`quorum ${await numberOf("getQuorum")}`);
   for (const member of await query("getAllBoardMembers")) {
     console.log(`  board: ${Address.newFromHex(Buffer.from(member, "base64").toString("hex")).toBech32()}`);
   }
-  const last = Number(num((await query("getActionLastIndex"))[0]));
+  const last = Number(await numberOf("getActionLastIndex"));
   console.log(`actions so far: ${last}`);
   // Every pending action, however old: a proposal never lapses and one more
-  // signature carries it out (sixth audit, A6-FND-04).
-  for (let id = 1; id <= last; id++) {
-    const [data] = await query("getActionData", [u32(id).padStart(2, "0")]);
-    if (!data) continue;
-    const signers = num((await query("getActionValidSignerCount", [u32(id).padStart(2, "0")]))[0]);
-    const inspection = await inspectAction(id);
-    console.log(`  pending #${id}, ${signers} valid signature(s)${signers > 0n ? "; to withdraw it, each signer runs unsign, then discard" : ""}:`);
-    for (const line of inspection.lines) console.log(`    ${line}`);
-    for (const problem of inspection.problems) console.log(`    WARNING: ${problem}`);
+  // signature carries it out (sixth audit, A6-FND-04). A read that fails stops
+  // the list: skipped, a pending action would look finished (seventh audit, nr 31).
+  try {
+    for (let id = 1; id <= last; id++) {
+      const [data] = await query("getActionData", [u32(id).padStart(2, "0")]);
+      if (!data) continue;
+      const signers = await numberOf("getActionValidSignerCount", [u32(id).padStart(2, "0")]);
+      const inspection = await inspectAction(id);
+      console.log(`  pending #${id}, ${signers} valid signature(s)${signers > 0n ? "; to withdraw it, each signer runs unsign, then discard" : ""}:`);
+      for (const line of inspection.lines) console.log(`    ${line}`);
+      for (const problem of inspection.problems) console.log(`    WARNING: ${problem}`);
+    }
+  } catch (failure) {
+    throw new Error(`The list above is not complete, more actions may be pending: ${(failure as Error).message}`);
   }
 }
 
