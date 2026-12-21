@@ -31,6 +31,11 @@ export interface TokenInfo {
   canChangeOwner?: boolean;
   /** A transfer role is set: only the addresses holding it can move the token. */
   transferRole?: boolean;
+  /**
+   * An address holds a mint role now, which it can keep after the settings that
+   * allowed it were turned off (eighth audit, nr 21).
+   */
+  mintRole?: boolean;
 }
 
 /** "TFOX" from "TFOX-d61b09": the API's ticker is the full id when a token has no assets. */
@@ -44,6 +49,11 @@ export const EGLD_INFO: TokenInfo = {
   decimals: 18,
   verified: true
 };
+
+const hasRole = (token: any, name: RegExp): boolean =>
+  (token.roles ?? []).some((entry: any) =>
+    (entry?.roles ?? []).some((role: string) => name.test(role))
+  );
 
 /** What the API knows about a fungible token; EGLD needs no call. */
 export const tokenInfo = async (identifier: string): Promise<TokenInfo> => {
@@ -66,9 +76,8 @@ export const tokenInfo = async (identifier: string): Promise<TokenInfo> => {
     canChangeOwner: token.canChangeOwner === true,
     // The protocol's ESDTTransferRole; matched loosely, as the API's names
     // of roles vary (ESDTRoleLocalBurn, ESDTRoleBurnForAll).
-    transferRole: (token.roles ?? []).some((entry: any) =>
-      (entry?.roles ?? []).some((role: string) => /transfer/i.test(role))
-    )
+    transferRole: hasRole(token, /transfer/i),
+    mintRole: hasRole(token, /mint/i)
   };
 };
 

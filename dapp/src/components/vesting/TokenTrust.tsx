@@ -114,7 +114,12 @@ export const IssuerPowers = ({
   token: Omit<TokenInfo, 'decimals'>;
 }) => {
   const powers = issuerPowers(token);
-  if (!token.isPaused && !token.transferRole && powers.length === 0)
+  if (
+    !token.isPaused &&
+    !token.transferRole &&
+    !token.mintRole &&
+    powers.length === 0
+  )
     return null;
   return (
     <Notice tone={token.isPaused || token.transferRole ? 'danger' : 'warn'}>
@@ -128,6 +133,12 @@ export const IssuerPowers = ({
         <p className='font-semibold'>
           {token.ticker} has a transfer role set: only the addresses its issuer
           chose can move it, which can stop this contract from paying.
+        </p>
+      )}
+      {token.mintRole && (
+        <p>
+          {token.ticker} has a mint role set: an address its issuer chose can
+          mint any amount of it, so the supply behind a vesting can grow.
         </p>
       )}
       {powers.length > 0 && (
