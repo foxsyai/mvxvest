@@ -270,3 +270,59 @@ describe('a claim left open and not signed', () => {
     expect(screen.getByText('Go on anyway')).toBeTruthy();
   });
 });
+
+// The review of the eighth audit's repairs: the re-read every minute, and on
+// coming back to the page, threw away a read that had not answered yet and
+// started another. A read slower than a minute (Claim all over a hundred
+// tokens at four requests a second, or a slow API) then never answered, and
+// Sign never came.
+describe('a read that takes longer than a minute', () => {
+  const slow = () =>
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 90_000));
+
+  it('still answers, and Sign comes', async () => {
+    state.one = evil;
+    state.answer = slow;
+    render(
+      <MemoryRouter initialEntries={['/v/1']}>
+        <Routes>
+          <Route path='/v/:id' element={<VestingPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await flush();
+    await click('Claim');
+    expect(sign()).toBeNull();
+    await minutes(1);
+    expect(state.reads).toBe(1);
+    expect(sign()).toBeNull();
+    await minutes(1);
+    expect(sign()).toBeTruthy();
+  });
+
+  it('is not started again when the reader comes back while it runs', async () => {
+    state.one = evil;
+    state.answer = slow;
+    render(
+      <MemoryRouter initialEntries={['/v/1']}>
+        <Routes>
+          <Route path='/v/:id' element={<VestingPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await flush();
+    await click('Claim');
+    lookAway();
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    await comeBack();
+    await flush();
+    expect(state.reads).toBe(1);
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    await flush();
+    expect(sign()).toBeTruthy();
+  });
+});
