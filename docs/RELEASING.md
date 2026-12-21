@@ -38,7 +38,8 @@ It checks:
 - the signature of `release.json` with the keys in `release-key.pub`;
 - every file of both sites, byte for byte and by size, asked with `accept-encoding: identity`, no redirect
   followed and no cache;
-- `/` and a deep route (`/vesting/1`) against the release's `index.html`;
+- `/`, a deep path (`/vesting/1`) and the first part of every route of the app (`/create`, `/v` and the
+  others) against the release's `index.html`: a page added in a folder under a route answers there;
 - that the page names and runs nothing outside the release;
 - the headers each host sends with each file (security headers and `Cache-Control`) and the redirects to
   each host (`www` and port 80);
@@ -59,7 +60,7 @@ top of `verify.mjs`.
 ### What it does not prove
 
 - **Files outside the list.** It asks for the files the release lists. A file the server holds beyond them
-  is not seen, unless the page names it.
+  is not seen, unless the page names it or it sits under a route of the app.
 - **What another visitor got.** The server can answer you one thing and someone else another.
 - **What a browser kept.** A script or a service worker kept from an earlier visit is not on the server.
 - **Every key's picture.** Each key carries its own picture addresses. It reads one key of each

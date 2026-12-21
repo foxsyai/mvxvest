@@ -26,8 +26,13 @@ import {
 } from './manifest.js';
 
 export const MAX_FILE_BYTES = 16 << 20;
-/** The routes compared with the document: the root and one deep route of the app. */
-export const ROUTES = ['/', '/vesting/1'];
+/**
+ * The routes compared with the document: the root, one deep path that is no
+ * route, and the first part of every route of the app
+ * (dapp/src/localConstants/routes/routeNames.enums.ts). nginx redirects the
+ * bare name of a folder, so a page added at any depth under a route shows here.
+ */
+export const ROUTES = ['/', '/vesting/1', '/create', '/mine', '/created', '/guide', '/v', '/t', '/a', '/k'];
 /** The note the owners' multisig sends to anchor the release keys (docs/RELEASING.md). */
 export const ANCHOR_NOTE = 'mvxvest-release-keys';
 
