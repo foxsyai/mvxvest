@@ -784,6 +784,8 @@ const main = async () => {
   } else {
     say('node scripts/release/release.mjs build <version> --notes <file> --ci <sha256> [--previous <dir> | --first] [--key <file>] [--out <dir>] [--repo <clone>] [--unsigned [--skip-tests] [--skip-audit]]');
     say('node scripts/release/release.mjs sign <dir> [--ci <sha256>] [--key <file>] [--repo <clone>]');
+    say('node scripts/release/release.mjs site <devnet|mainnet> --commit <sha> --out <dir>   (deploy.sh, a deploy that is no release)');
+    say('node scripts/release/release.mjs facts <devnet|mainnet>   (the contract facts of the config, as JSON)');
     say('node scripts/release/release.mjs list <folder>');
     say('node scripts/release/release.mjs anchor <erd1 wallet> [--network devnet]');
     process.exit(2);
