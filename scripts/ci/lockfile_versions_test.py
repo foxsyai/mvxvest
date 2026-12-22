@@ -290,5 +290,18 @@ class ThisRepository(unittest.TestCase):
             self.assertIn(f"{name}: {count} packages", done.stdout)
 
 
+
+class TheWorkflow(unittest.TestCase):
+    def test_every_other_job_waits_for_it(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
+        jobs = re.split(r"(?m)^  (?=[\w-]+:$)", text[text.index("\njobs:\n"):])[1:]
+        gate = next(job for job in jobs if job.startswith("gate:"))
+        self.assertIn('python3 scripts/ci/lockfile_versions.py "$base" dapp/pnpm-lock.yaml scripts/pnpm-lock.yaml\n', gate)
+        self.assertGreater(len(jobs), 3)
+        for job in jobs:
+            if job is not gate:
+                self.assertRegex(job, r"(?m)^    needs: gate$", job.splitlines()[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

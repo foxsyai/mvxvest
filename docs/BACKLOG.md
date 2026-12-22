@@ -53,6 +53,7 @@ The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
   - a token chosen from the list of more tokens is said to be unverified, and the Token page is read again while open (past 500 vestings, its deficit and its issuer's powers only);
   - the server opens as a page only the document and the SVGs the site ships, by name: a page added at a new address is not found;
   - `configFacts` reads the config as the plain list it is and refuses what it does not know (a decoy in a string or in a function's scope passed), `deploy.sh` and CI read the same facts, and `nginx.js` refuses a location that answers with anything but the site's files, and a file type it does not know;
+  - CI compares both lockfiles with the base commit and refuses a package that goes back to an older version, or that has another integrity for the same version; an honest downgrade takes a line with its reason in `scripts/ci/lockfile_downgrades.txt`, in the same pull request;
   - an action that hangs (`uses:`) fails the daily checks by itself, the nginx image has a second source, and the sandbox's test cleans up when interrupted.
 - **What stays, and why:**
   - `again` and `unread` in the owners' tool are the signer's word, and `sign` only warns when earlier payouts cannot be read (`propose` and `perform` refuse): a signature alone sends nothing;

@@ -61,6 +61,19 @@ jobs:
             exit 1
           fi
 
+      # No package of the two lockfiles goes back to an older version than the base has without a line in
+      # scripts/ci/lockfile_downgrades.txt, nor to other bytes for the same version. The base is what main had
+      # before a push; otherwise the first parent of the commit tested, for a pull request main itself. The checkout
+      # is shallow: it has the parent's name, read from the commit object, and not the parent, so that is fetched.
+      # The repository is public: no token is needed.
+      - name: No locked package goes back to an older version
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          base="${BEFORE:-$(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p' | sed -n 1p)}"
+          git fetch --no-tags --depth=1 origin "$base"
+          python3 scripts/ci/lockfile_versions.py "$base" dapp/pnpm-lock.yaml scripts/pnpm-lock.yaml
+
       - name: The reviewer's workspace gate holds
         run: python3 scripts/ci/test_review_gate.py
 
@@ -299,6 +312,7 @@ jobs:
           python3 scripts/ci/audit6_funds_fnd_01_recovery_proof_test.py
           python3 scripts/ci/hook_install_test.py
           python3 scripts/ci/lockfile_sources_test.py
+          python3 scripts/ci/lockfile_versions_test.py
           python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
           python3 scripts/ci/audit6_funds_fnd_04_stale_proposal_test.py
           python3 scripts/ci/audit8_nr24_contract_owner_proof_test.py
