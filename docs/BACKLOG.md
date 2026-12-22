@@ -62,7 +62,8 @@ The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
   - new pnpm settings must be added to the lockfile gate's list by hand: until then it refuses them;
   - the sandbox needs a Linux that lets an ordinary user create namespaces. Elsewhere a release cannot be built and a plain deploy needs `UNSANDBOXED=<commit>`;
   - `send()` notes the nonce where sdk-dapp 5.7 sets it, on the transaction objects before it asks the wallet: look again with the sdk-dapp 5.8 upgrade, with its tests;
-  - CI builds the plain deploy's sandbox with stand-ins for the tests and Vite: the real ones run in it only in a real `./deploy.sh`. A build made with `UNSANDBOXED=<commit>` is held to the nginx file's types by CI's list of the same commit, not by `deploy.sh`;
+  - CI builds the plain deploy's sandbox with stand-ins for the tests and Vite: the real ones run in it only in a real `./deploy.sh`;
+  - a tool started by a shell file under `/usr` that runs a script elsewhere is not followed: the sandbox cannot start it and the build stops, so a plain deploy then needs `UNSANDBOXED=<commit>`;
   - `nginx.js` reads the types the nginx file gives and its 404 for pages, but does not itself ask that only the document and the named SVGs open as pages: the CI test with the real nginx does and `verify.mjs` asks the live sites for a page no release holds.
 
 ## From the sixth audit
