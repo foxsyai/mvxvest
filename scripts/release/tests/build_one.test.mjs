@@ -225,6 +225,24 @@ exec node "${target(home)}" "$@"
     });
   }
 
+  // The review of that repair: the nearest package.json above a script can be a folder of the user's. Only an installed
+  // package (a folder in node_modules) is shown.
+  it('refuses a pnpm whose shell file runs a script of no installed package, and shows nothing of it', () => {
+    jest('exit 0');
+    vite();
+    const broad = join(work, 'broad');
+    mkdirSync(join(broad, 'tools'), { recursive: true });
+    mkdirSync(join(broad, 'bin'));
+    writeFileSync(join(broad, 'package.json'), JSON.stringify({ name: 'a-folder-of-the-user', private: true }));
+    writeFileSync(join(broad, 'notes.txt'), 'of the user');
+    writeFileSync(join(broad, 'tools', 'pnpm.cjs'), 'process.exit(0);\n');
+    writeFileSync(join(broad, 'bin', 'pnpm'), `#!/bin/sh\nexec node "${join(broad, 'tools', 'pnpm.cjs')}" "$@"\n`);
+    chmodSync(join(broad, 'bin', 'pnpm'), 0o755);
+    const run = site({ PATH: `${join(broad, 'bin')}:${process.env.PATH}` });
+    assert.equal(run.code, 1, run.all);
+    assert.match(run.all, /REFUSING: pnpm runs .*tools\/pnpm\.cjs, which is in no installed package/);
+  });
+
   it('refuses on a machine that cannot make a sandbox', () => {
     const bin = join(work, 'no-namespaces');
     mkdirSync(bin);
