@@ -43,13 +43,16 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -344,19 +347,56 @@ export const sandboxed = (command, args, { root, ro, rw, empty = [] }) => [
  * What the sandbox must show of this machine's node and pnpm, wherever they are installed: the program itself or
  * the package it belongs to, never a folder of the user around it. `bin` gets a link to each.
  */
+/** The folder of the package a script belongs to; null when none is found below the home folder's parents. */
+const packageOf = (script) => {
+  let folder = dirname(script);
+  while (folder !== '/' && !existsSync(join(folder, 'package.json'))) folder = dirname(folder);
+  return folder !== '/' && !`${homedir()}/`.startsWith(`${folder}/`) ? folder : null;
+};
+
+/**
+ * The scripts a shell file that starts a tool runs: pnpm's own installer and pnpm/action-setup put pnpm on PATH as
+ * one, naming pnpm.cjs by its full path or beside the shell file ($basedir).
+ */
+const scriptsOfShell = (file) => {
+  const fd = openSync(file, 'r');
+  const bytes = Buffer.alloc(64 << 10);
+  let size;
+  try {
+    size = readSync(fd, bytes, 0, bytes.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const head = bytes.subarray(0, size).toString('utf8');
+  if (!/^#!\S*\/(?:env +)?(?:ba|da)?sh\b/.test(head)) return [];
+  const named = head.match(/(?:\$basedir|\$\{basedir\}|\/)[^"'\s]*\.[cm]?js\b/g) ?? [];
+  return [...new Set(named.map((name) => resolve(name.replace(/^\$\{?basedir\}?/, dirname(file)))))].filter((script) => existsSync(script));
+};
+
+/**
+ * node and pnpm for the sandbox: a link to each in `bin`, and what of this machine they need shown read only (the
+ * file itself, or the package of a script; for a shell file, also the packages of the scripts it runs).
+ */
 const toolPaths = (bin) => {
   mkdirSync(bin);
   const paths = [];
   for (const tool of ['node', 'pnpm']) {
     const file = realpathSync(execFileSync('sh', ['-c', 'command -v "$0"', tool], { encoding: 'utf8' }).trim());
-    symlinkSync(file, join(bin, tool));
+    const scripts = /\.[cm]?js$/.test(file) ? [] : scriptsOfShell(file);
+    if (scripts.length) {
+      // Started by its own path, so that $basedir is its folder and not this one.
+      writeFileSync(join(bin, tool), `#!/bin/sh\nexec '${file.replaceAll("'", `'\\''`)}' "$@"\n`, { mode: 0o755 });
+    } else symlinkSync(file, join(bin, tool));
     if (file.startsWith('/usr/')) continue;
-    let folder = dirname(file);
-    while (/\.[cm]?js$/.test(file) && folder !== '/' && !existsSync(join(folder, 'package.json'))) folder = dirname(folder);
-    const isPackage = /\.[cm]?js$/.test(file) && `${homedir()}/`.startsWith(`${folder}/`) === false && folder !== '/';
-    paths.push(isPackage ? folder : file);
+    const ofScript = /\.[cm]?js$/.test(file) ? packageOf(file) : null;
+    paths.push(ofScript ?? file);
+    for (const script of scripts) {
+      const folder = packageOf(script);
+      if (!folder) throw new Error(`${tool} runs ${script}, of no package this tool can show to the sandbox alone`);
+      paths.push(folder);
+    }
   }
-  return [bin, ...paths];
+  return [bin, ...new Set(paths)];
 };
 
 /** Runs a step; with `sandbox` ({ root, ro, rw }) it runs in there. */
