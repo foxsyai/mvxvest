@@ -187,6 +187,7 @@ class CannotTell(Case):
         "a double quote": lock(entry("x@1.0.0").replace("x@1.0.0", '"x@1.0.0"')),
         "no resolution": lock("  x@1.0.0:\n    engines: {node: '>=8'}\n"),
         "no resolution before the next": lock("  x@1.0.0:\n    engines: {node: '>=8'}\n", entry("y@1.0.0")),
+        "no resolution for the last": lock(entry("x@1.0.0"), "  y@1.0.0:\n    engines: {node: '>=8'}\n"),
         "another resolution": lock(entry("x@1.0.0").replace("}\n    e", ", tarball: https://example.invalid/x.tgz}\n    e")),
         "a weaker hash": lock(entry("x@1.0.0").replace("sha512-", "sha1-")),
         "two resolutions": lock(entry("x@1.0.0").replace("    engines", f"    resolution: {{integrity: {integrity('B')}}}\n    engines")),
