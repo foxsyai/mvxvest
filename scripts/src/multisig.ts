@@ -332,6 +332,8 @@ const num = (b64?: string) => BigInt(`0x${Buffer.from(b64 ?? "", "base64").toStr
 
 const readNested = (bytes: Buffer, at: number) => {
   const length = bytes.readUInt32BE(at);
+  // Cut short, subarray would hand back less without a word.
+  if (at + 4 + length > bytes.length) throw new Error("the data ends early");
   return { value: bytes.subarray(at + 4, at + 4 + length), next: at + 4 + length };
 };
 const bigOf = (bytes: Buffer) => (bytes.length ? BigInt(`0x${bytes.toString("hex")}`) : 0n);
@@ -483,15 +485,23 @@ async function* sentPayouts(token: Buffer): AsyncGenerator<Payout> {
   throw new Error("there are more events than the API gives");
 }
 
-/** The payouts of `token` that wait in the multisig's other pending actions. */
+/**
+ * The payouts of `token` that wait in the multisig's other pending actions:
+ * calls of the contract, asynchronous (6) or a transfer-execute (5), which hold
+ * the same fields. The other kinds of its Action enum (none, board, quorum,
+ * deploy, upgrade) call no endpoint. An action of a kind it does not have, or
+ * one not read to its end, throws: skipped, it would read as "none".
+ */
 async function* proposedPayouts(token: Buffer, ownId?: number): AsyncGenerator<Payout> {
   const last = Number(await numberOf("getActionLastIndex"));
   for (let id = 1; id <= last; id++) {
     if (id === ownId) continue;
     const [data] = await query("getActionData", [u32(id).padStart(2, "0")]);
     const bytes = Buffer.from(data ?? "", "base64");
-    if (bytes[0] !== 6) continue;
-    const { to, endpoint, args } = decodeCall(bytes);
+    if (bytes[0] > 8) throw new Error(`action #${id} is of a kind this tool does not know`);
+    if (bytes[0] !== 5 && bytes[0] !== 6) continue;
+    const { to, endpoint, args, end } = decodeCall(bytes);
+    if (end !== bytes.length) throw new Error(`action #${id} holds bytes this tool does not understand`);
     if (to !== contractAddress().toBech32() || endpoint.toString("latin1") !== "recoverSurplus" || !args[0] || !tokenOf(args[0]).equals(token)) continue;
     yield { amount: args[2] && bigOf(args[2]), to: args[1]?.length === 32 ? bech32Of(args[1]) : "?", where: `pending as action #${id}` };
   }
