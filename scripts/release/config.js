@@ -43,7 +43,7 @@ const tokensOf = (text, refuse) => {
   return tokens;
 };
 
-/** The file's statements: { name, exported, constant, value } for each name given a value. */
+/** The names given a value, { name, exported, value }, and whether the file names another one (import, export *). */
 const statementsOf = (text, refuse) => {
   const tokens = tokensOf(text, refuse);
   let at = 0;
@@ -85,17 +85,23 @@ const statementsOf = (text, refuse) => {
     return { other: true };
   };
   const found = [];
+  let elsewhere = false;
   while (at < tokens.length) {
     if (is('import')) {
-      while (!is(';')) {
-        if (!(is('{') || is('}') || is(',') || ['word', 'string'].includes(tokens[at]?.kind))) refuse('an import that is not plain');
-        at += 1;
-      }
+      // Only `import { A, B } from '...'`: a looser reading ran on into the next statement.
+      at += 1;
+      if (!is('{')) refuse('an import that is not import { ... } from');
+      listOf('}', () => take('word'));
+      if (!is('from')) refuse('an import that is not import { ... } from');
+      at += 1;
+      take('string');
+      elsewhere = true;
     } else if (is('export') && is('*', 1)) {
       at += 2;
       if (!is('from')) refuse('exports under another name');
       at += 1;
       take('string');
+      elsewhere = true;
     } else {
       const exported = is('export');
       if (exported) at += 1;
@@ -112,11 +118,11 @@ const statementsOf = (text, refuse) => {
         }
       }
       take('=');
-      found.push({ name, exported, constant, value: value() });
+      found.push({ name, exported, value: value() });
     }
     take(';');
   }
-  return found;
+  return { found, elsewhere };
 };
 
 /** The contract's address, its code hashes, both key collections and the owner, as the bundle gets them. */
@@ -124,7 +130,7 @@ export const configFacts = (text, network) => {
   const refuse = (what) => {
     throw new Error(`config.${network}.ts has ${what}, which this tool does not read: not supported`);
   };
-  const statements = statementsOf(String(text), refuse);
+  const { found: statements, elsewhere } = statementsOf(String(text), refuse);
   const once = (list, what) => {
     if (list.length > 1) throw new Error(`config.${network}.ts gives ${what} twice`);
     return list[0];
@@ -132,7 +138,7 @@ export const configFacts = (text, network) => {
   const fact = (name) => {
     const statement = once(statements.filter((s) => s.name === name), NAMES[name]);
     // Kept from the exports, the site would take the name from another file (`export * from`).
-    if (statement && !statement.exported && statements.some((s) => s.exported)) refuse(`${name} without export`);
+    if (statement && !statement.exported && (elsewhere || statements.some((s) => s.exported))) refuse(`${name} without export`);
     return statement?.value;
   };
   const matching = (value, pattern) => (value?.text !== undefined && pattern.test(value.text) ? value.text : undefined);

@@ -71,6 +71,10 @@ describe('a decoy in a string is no fact', () => {
     ['a hash list with another list spread in', (text) => text.replace('contractCodeHashes = [', 'contractCodeHashes = [...ownerSigners, ')],
     ['a fact kept from the exports', (text) => text.replace('export const contractAddress', 'const contractAddress')],
     ['a collection given twice', (text) => text.replace("claim: 'VESTKEY-f56bea',", "claim: 'VESTKEY-f56bea', claim: 'FAKEKEY-111111',")],
+    ['an export hidden behind an import with no semicolon', (text) => text.replace("sdkDapp.types';", "sdkDapp.types'\nexport { contractAddress } from './other';")],
+    ['the same with every fact kept from the exports', (text) => text.replaceAll('export const', 'const').replace("sdkDapp.types';", "sdkDapp.types'\nexport { contractAddress } from './other';")],
+    ['facts kept from the exports beside exports of another file', (text) => text.replaceAll('export const', 'const')],
+    ['a value that runs into the next line', (text) => text.replace("export const siteHost: string = 'mvxvest.io';", "export const siteHost: string = 'mvxvest.io'")],
     ['a fact that can be changed later', (text) => text.replace('export const contractAddress', 'export let contractAddress')],
   ]) {
     it(`refuses ${what}`, () => {
