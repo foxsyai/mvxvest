@@ -247,10 +247,19 @@ const mustRefuse = (what, repo, why, options) => {
 };
 withRepo('A8-PLAIN', '(A8-PLAIN a) a machine that cannot make a sandbox, and nobody said UNSANDBOXED=1', {}, (repo) =>
   mustRefuse('a build in the shell nobody asked for', repo, /in the sandbox/, { noSandbox: true }));
-withRepo('A8-PLAIN', '(A8-PLAIN b) UNSANDBOXED=1 and a build that holds a symbolic link', {}, (repo) =>
+withRepo('A8-PLAIN', '(A8-PLAIN b) UNSANDBOXED=<the commit> and a build that holds a symbolic link', {}, (repo) =>
   mustRefuse('a link in a build made in the shell', repo, /neither files nor folders/, {
-    noSandbox: true, env: { UNSANDBOXED: '1' }, afterBuild: 'ln -s /etc/hosts build/more.txt'
+    noSandbox: true, env: { UNSANDBOXED: repo.tip.slice(0, 7) }, afterBuild: 'ln -s /etc/hosts build/more.txt'
   }));
+// The review of the follow-up: a build in the shell is asked for by the commit it builds, so an UNSANDBOXED=1 left
+// in a shell's settings builds nothing there.
+withRepo('A8-PLAIN', '(A8-PLAIN d) UNSANDBOXED=1, which names no commit', {}, (repo) =>
+  mustRefuse('a build in the shell asked for by no commit', repo, /UNSANDBOXED is 1, not this commit/, { noSandbox: true, env: { UNSANDBOXED: '1' } }));
+withRepo('A8-PLAIN', '(A8-PLAIN e) UNSANDBOXED=<the commit> on a machine that cannot make a sandbox', {}, (repo) => {
+  const r = runDeploy(repo, { noSandbox: true, env: { UNSANDBOXED: repo.tip.slice(0, 7) } });
+  say(r);
+  if (!r.uploaded || r.version !== `${repo.tip} devnet`) bugs.push(`(A8-PLAIN e) a build in the shell asked for by its commit did not ship: exit ${r.status}`);
+});
 withRepo('A8-PLAIN', '(A8-PLAIN c) a change of the release tools that git status is told not to show', {}, (repo) => {
   writeFileSync(join(repo.work, 'scripts/release/config.js'), '// changed\n');
   git(repo.work, 'update-index', '--skip-worktree', 'scripts/release/config.js');
