@@ -98,9 +98,15 @@ class MoreCases(unittest.TestCase):
 
     def test_gh_spellings_that_are_the_same_command_to_gh(self):
         for c in ("gh\tpr\tview\t251", "gh pr view 251 --json=files,title", "gh pr view 251 --json files --repo FOXSYAI/MVXVEST",
-                  "gh pr diff 251 --color=always", "gh pr view 00251", "gh pr view 251 -c -c",
+                  "gh pr diff 251 --color=always", "gh pr view 00251", "gh pr diff 251 --patch --patch",
                   "gh pr comment 251 --edit-last --body-file - <<'EOF'\nx\nEOF", "gh pr comment 251 --body-file - <<'E'\nx\nE"):
             self.bash_allowed(c)
+
+    def test_the_comments_are_refused_however_spelled(self):
+        # gh prints the comments with no word of who wrote them: the reviewer reads discussion.md instead
+        # (mvxsafe's X-0db328789c, audit of 21 Dec 2026). A repeated switch was one of the spellings above.
+        for c in ("gh pr view 251 -c -c", "gh pr view 251 --comments", "gh pr view -c 251"):
+            self.bash_refused(c)
 
     def test_gh_spellings_that_are_another_command_or_another_repository(self):
         for c in ("gh pr view +251", "gh pr view 251 -R=foxsyai/mvxvest", "gh pr view 251 --repo foxsyai/mvxvest/",
