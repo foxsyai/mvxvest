@@ -215,6 +215,9 @@ else
     pnpm -s "copy-$NETWORK-config"
     pnpm -s exec jest --bail=0 --silent
     pnpm "build-$NETWORK"
+    # Held to the nginx file's types as the sandboxed build is (the review of the eighth audit's follow-up).
+    node "$HERE/../scripts/release/release.mjs" describe "$NETWORK" "$HERE/build" ||
+      { echo "REFUSING: the build holds what the release would refuse (above)."; exit 1; }
   else
     node "$HERE/../scripts/release/release.mjs" site "$NETWORK" --commit "$COMMIT" --out "$HERE/build" ||
       { echo "REFUSING: the tests or the build did not pass in the sandbox (above). On a machine that cannot make one, UNSANDBOXED=${COMMIT:0:7} builds ${COMMIT:0:7} in this shell, on purpose."; exit 1; }

@@ -248,7 +248,8 @@ const mustRefuse = (what, repo, why, options) => {
 withRepo('A8-PLAIN', '(A8-PLAIN a) a machine that cannot make a sandbox, and no UNSANDBOXED', {}, (repo) =>
   mustRefuse('a build in the shell nobody asked for', repo, /in the sandbox/, { noSandbox: true }));
 withRepo('A8-PLAIN', '(A8-PLAIN b) UNSANDBOXED=<the commit> and a build that holds a symbolic link', {}, (repo) =>
-  mustRefuse('a link in a build made in the shell', repo, /neither files nor folders/, {
+  // Refused by release.mjs describe since the review of these repairs, or by deploy.sh's own check after it.
+  mustRefuse('a link in a build made in the shell', repo, /neither files nor folders|neither a file nor a folder/, {
     noSandbox: true, env: { UNSANDBOXED: repo.tip.slice(0, 7) }, afterBuild: 'ln -s /etc/hosts build/more.txt'
   }));
 // The review of the follow-up: a build in the shell is asked for by the commit it builds, so an UNSANDBOXED=1 left

@@ -835,6 +835,10 @@ const main = async () => {
     console.log(JSON.stringify(configFacts(readFileSync(join(REPO, 'dapp', 'src', 'config', `config.${rest[0]}.ts`), 'utf8'), rest[0])));
   } else if (command === 'list' && rest[0]) {
     list(rest[0]);
+  } else if (command === 'describe' && NETWORK_ORDER.includes(rest[0]) && rest[1] && rest.length === 2) {
+    // deploy.sh, for a build made in the shell (UNSANDBOXED): what the release would refuse, by this commit's nginx file.
+    describeSite(rest[0], resolve(rest[1]), readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8'));
+    say(`${rest[0]}: the server sends every file of ${rest[1]} as what it is; the page names only files of it`);
   } else if (command === 'anchor' && rest[0] && !rest[0].startsWith('--')) {
     anchor(rest[0], option('--network') ?? 'mainnet');
   } else {
@@ -842,6 +846,7 @@ const main = async () => {
     say('node scripts/release/release.mjs sign <dir> [--ci <sha256>] [--key <file>] [--repo <clone>]');
     say('node scripts/release/release.mjs site <devnet|mainnet> --commit <sha> --out <dir>   (deploy.sh, a deploy that is no release)');
     say('node scripts/release/release.mjs facts <devnet|mainnet>   (the contract facts of the config, as JSON)');
+    say('node scripts/release/release.mjs describe <devnet|mainnet> <folder>   (deploy.sh, a build made in the shell)');
     say('node scripts/release/release.mjs list <folder>');
     say('node scripts/release/release.mjs anchor <erd1 wallet> [--network devnet]');
     process.exit(2);
