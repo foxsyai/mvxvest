@@ -101,7 +101,23 @@ const TYPES = {
   pdf: 'application/pdf', txt: 'text/plain', woff: 'font/woff', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg',
   jpeg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', svg: 'image/svg+xml'
 };
-const DEFAULT_TYPE = 'application/octet-stream';
+export const DEFAULT_TYPE = 'application/octet-stream';
+/** A types block as nginx reads it: each extension, lowercased, to its type; null where the block has none. */
+const typesOf = (list) => {
+  const block = one(list, 'types')?.block;
+  if (!block) return null;
+  const map = new Map();
+  for (const { name, args } of block) for (const extension of args) map.set(extension.toLowerCase(), name);
+  return map;
+};
+/** The extension nginx reads from an address: after the last dot of its last part, none for a name that starts with a dot. */
+const extensionOf = (uri) => {
+  for (let i = uri.length - 1; i > 1; i--) {
+    if (uri[i] === '/') return '';
+    if (uri[i] === '.' && uri[i - 1] !== '/') return uri.slice(i + 1).toLowerCase();
+  }
+  return '';
+};
 const typesAreKnown = (list) => {
   for (const { name, args, block } of one(list, 'types')?.block ?? []) {
     const odd = block || !args.length ? name : args.find((extension) => !Object.hasOwn(TYPES, extension) || TYPES[extension] !== name);
@@ -150,6 +166,7 @@ const serversOf = (tree) => {
       https,
       root: one(list, 'root')?.args[0] ?? null,
       typed: Boolean(one(list, 'types')?.block && one(list, 'default_type')),
+      types: typesOf(list),
       headers,
       ret: one(list, 'return')?.args ?? null,
       locations
@@ -183,8 +200,18 @@ export const hostRules = (text, host) => {
   const [server] = site;
   const cacheOf = (path) => {
     const location = pickLocation(server.locations, `/${path}`);
-    if (location && one(location.block, 'return')) throw new Error(`/${path} is a redirect in the nginx file, not a file`);
+    const answer = location ? one(location.block, 'return')?.args.join(' ') : undefined;
+    if (answer === '404') throw new Error(`/${path} is answered with 404 by the nginx file: the server would not send it`);
+    if (answer !== undefined) throw new Error(`/${path} is a redirect in the nginx file, not a file`);
     return locationCache(location);
+  };
+  // What nginx sends a file as: by the types of the location that answers it, which replace the server's, and
+  // DEFAULT_TYPE (a download) for an extension none of them names.
+  const typeOf = (path) => {
+    const uri = `/${path}`;
+    const location = pickLocation(server.locations, uri);
+    const types = (location && typesOf(location.block)) ?? server.types ?? new Map();
+    return types.get(extensionOf(uri)) ?? DEFAULT_TYPE;
   };
   // A route of the single page app is no file: try_files ends in the document,
   // which nginx then serves under its own location's rules.
@@ -217,5 +244,5 @@ export const hostRules = (text, host) => {
     }
   }
   redirects.sort((a, b) => (a.from < b.from ? -1 : 1));
-  return { headers: server.headers, cacheOf, documentCache: cacheOf('index.html'), redirects };
+  return { headers: server.headers, cacheOf, typeOf, documentCache: cacheOf('index.html'), redirects };
 };

@@ -89,7 +89,7 @@ import {
   sha256,
   signatureLine
 } from './manifest.js';
-import { hostRules } from './nginx.js';
+import { DEFAULT_TYPE, hostRules } from './nginx.js';
 import { configFacts } from './config.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -226,7 +226,17 @@ export const describeSite = (network, dir, nginxText) => {
   const files = {};
   for (const [path, file] of Object.entries(hashTree(dir))) {
     if (path in BESIDE) throw new Error(`the ${network} build holds ${path}, the name of the release itself`);
-    files[path] = { ...file, cache: rules.cacheOf(path), ...(path.startsWith('nft/') ? { wallets: true } : {}) };
+    let cache;
+    try {
+      cache = rules.cacheOf(path);
+    } catch (error) {
+      throw new Error(`the ${network} build holds ${path}, but ${error.message}`);
+    }
+    // A file of a kind the nginx file does not name would be a download on the live site, and nothing else says so.
+    if (rules.typeOf(path) === DEFAULT_TYPE) {
+      throw new Error(`the ${network} build holds ${path}, which the server would send as a download (${DEFAULT_TYPE}): name its kind in the nginx file or leave it out of the build`);
+    }
+    files[path] = { ...file, cache, ...(path.startsWith('nft/') ? { wallets: true } : {}) };
   }
   if (!files['index.html'] || !files['version.txt']) throw new Error(`the ${network} build has no index.html or version.txt`);
   const page = pageNames(readFileSync(join(dir, 'index.html'), 'utf8'));
@@ -425,6 +435,9 @@ const buildOne = (network, { commit, out }) => {
     if (!lstatSync(built).isDirectory()) throw new Error('the build is no folder');
     hashTree(built);
     checkBuild(built, commit, network);
+    // What the release would refuse (a file the server would send as a download or answer with 404), by the
+    // commit's own nginx file.
+    describeSite(network, built, readFileSync(join(src, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8'));
     removeFolder(out);
     cpSync(built, out, { recursive: true });
   } finally {
@@ -689,6 +702,10 @@ const sign = async (dir, options) => {
 
 /** What CI prints: every file of both builds and the sha256 of that list. */
 const list = (folder) => {
+  // What the release would refuse in a build (a file the server would not send as what it is, a page naming a
+  // file the build lacks), CI refuses here first, by the nginx file of the same commit.
+  const nginxText = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+  for (const network of NETWORK_ORDER) describeSite(network, join(folder, network), nginxText);
   const sites = Object.fromEntries(NETWORK_ORDER.map((network) => [network, hashTree(join(folder, network))]));
   const text = fileList(sites);
   process.stdout.write(text);
