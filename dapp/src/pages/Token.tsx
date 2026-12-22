@@ -15,8 +15,18 @@ import {
   Spinner
 } from 'components/ui';
 import { CreatorLabel } from 'components/vesting/CreatorLabel';
-import { IssuerPowers, ShortfallNotice } from 'components/vesting/TokenTrust';
-import { useAsync, useDeficit, useKeyCollections, useToken } from 'hooks';
+import {
+  IssuerPowers,
+  IssuerUnread,
+  ShortfallNotice
+} from 'components/vesting/TokenTrust';
+import {
+  useAsync,
+  useDeficit,
+  useKeyCollections,
+  useReread,
+  useToken
+} from 'hooks';
 import { unlockCalendar } from 'vesting/calendar';
 import type { Vesting } from 'vesting/client';
 import { STATUS_LABEL, statusOf } from 'vesting/describe';
@@ -96,10 +106,20 @@ const runsCancelable = (v: Vesting) => v.cancelable && v.cancelledAt === 0;
 const theVestings = (n: number, which: string) =>
   `the ${n.toLocaleString('en-US')} ${which} ${n === 1 ? 'vesting' : 'vestings'}`;
 
+/**
+ * The most vestings read again each minute: 100 take two reads, at four a second
+ * for the whole app.
+ */
+const REREAD_AT_MOST = 500;
+
 /** Every vesting of one token: what is locked, vested and claimed, and when it unlocks. */
 const TokenView = ({ identifier }: { identifier: string }) => {
   const token = useToken(identifier);
-  const { shortfall, failed: shortfallUnread } = useDeficit(identifier);
+  const {
+    shortfall,
+    failed: shortfallUnread,
+    reload: rereadDeficit
+  } = useDeficit(identifier);
   const [shown, setShown] = useState(50);
   const data = useAsync(async () => {
     const [totals, { list, count }] = await Promise.all([
@@ -128,7 +148,33 @@ const TokenView = ({ identifier }: { identifier: string }) => {
       undefined,
       () => gone.current
     );
-  }, [identifier, data.data]);
+    // Not at each new reading of the same vestings: it can take many reads.
+  }, [identifier, data.data?.count, data.data?.list.length]);
+
+  // As the vesting page does (sixth audit, A6-RED-05): whoever judges a lock by
+  // this page sees what the contract holds and what the issuer did by now. Past
+  // REREAD_AT_MOST vestings the list and the totals beside it stay as first read.
+  const few = (data.data?.list.length ?? 0) <= REREAD_AT_MOST;
+  useReread(
+    () => {
+      if (few) data.reload();
+      rereadDeficit();
+      token.reload();
+    },
+    [
+      `getDeficit:${JSON.stringify([identifier])}`,
+      `/tokens/${identifier}`,
+      ...(few && data.data
+        ? [
+            `getTokenTotals:${JSON.stringify([identifier])}`,
+            `getVestingCountByToken:${JSON.stringify([identifier])}`,
+            `getVestingsByToken:[${JSON.stringify(identifier)},`,
+            'getVestings:['
+          ]
+        : [])
+    ],
+    !data.data
+  );
 
   if (!data.data || token.decimals === undefined) {
     const failed = (data.error && !data.data) || token.failed;
@@ -208,6 +254,7 @@ const TokenView = ({ identifier }: { identifier: string }) => {
         ticker={token.ticker}
       />
       {token.known && <IssuerPowers token={token} />}
+      <IssuerUnread token={token} />
       <Card className='space-y-4'>
         <dl className='grid grid-cols-2 gap-4 sm:grid-cols-4'>
           <div>

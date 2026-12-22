@@ -114,7 +114,20 @@ export const usePayoutCheck = (
     if (!started && answer && Date.now() - answer.at > REREAD_MS) readAgain();
   }, [started]);
 
+  /**
+   * Whether the answer on the page may be signed on now, asked when Sign is
+   * pressed: the timer above does not run while the laptop sleeps. An old one is
+   * held back and read again.
+   */
+  const recent = () => {
+    if (!key || (answer && Date.now() - answer.at <= REREAD_MS)) return true;
+    setAnswer((last) => last && { ...last, old: true });
+    readAgain();
+    return false;
+  };
+
   return {
+    recent,
     /** null until the read has answered. */
     check:
       key === null

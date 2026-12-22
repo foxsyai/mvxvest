@@ -61,6 +61,20 @@ export const issuerPowers = (token: Omit<TokenInfo, 'decimals'>): string[] => {
   return powers;
 };
 
+/** Says that what the issuer did to a token is from an earlier read. */
+export const IssuerUnread = ({
+  token
+}: {
+  token: { ticker: string; outdated: boolean };
+}) =>
+  token.outdated ? (
+    <Notice tone='warn'>
+      It could not be checked what the issuer of {token.ticker} has done to it
+      since this page last read it: the network did not answer. A pause or a
+      transfer role set since then does not show here.
+    </Notice>
+  ) : null;
+
 /**
  * The contract's own answer that it holds less of a token than it owes, in
  * place of figures that would read as a lock or as money ready to claim

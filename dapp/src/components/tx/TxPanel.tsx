@@ -69,6 +69,7 @@ export const TxPanel = ({
   onBusy,
   keepAfterSent = false,
   resume,
+  maySign,
   refusalHelp,
   showPayouts = false,
   onClose
@@ -101,6 +102,11 @@ export const TxPanel = ({
    * never checks or offers "Sign" again.
    */
   resume?: { sent?: Sent; signing?: boolean; total: number };
+  /**
+   * Asked when Sign is pressed: false holds the wallet back, and the page says
+   * what it reads again first.
+   */
+  maySign?: () => boolean;
   /** More the page can say when the network would refuse (which item blocks). */
   refusalHelp?: (problems: (string | null)[]) => ReactNode;
   /** Claims and cancels: once final, say what was paid (from the events). */
@@ -300,7 +306,9 @@ export const TxPanel = ({
           <div className='flex flex-wrap gap-2'>
             <Button
               disabled={phase.problems.some(Boolean)}
-              onClick={() => sign(phase.transactions)}
+              onClick={() => {
+                if (maySign?.() ?? true) sign(phase.transactions);
+              }}
             >
               Sign in your wallet
             </Button>
