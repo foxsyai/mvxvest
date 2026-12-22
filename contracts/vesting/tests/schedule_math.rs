@@ -436,12 +436,20 @@ impl Case {
 }
 
 fn case() -> impl Strategy<Value = Case> {
+    case_in(1u64..200_000_000, 0u8..3)
+}
+
+/// Cases of these durations and kinds (0 linear, 1 stepped, 2 tranches).
+fn case_in(
+    durations: impl Strategy<Value = u64>,
+    kinds: impl Strategy<Value = u8>,
+) -> impl Strategy<Value = Case> {
     let amounts = prop_oneof![
         1u128..1_000,
         1u128..u64::MAX as u128,
         1u128..=10u128.pow(36)
     ];
-    (0u64..2_000_000_000, 1u64..200_000_000, amounts, 0u8..3).prop_flat_map(
+    (0u64..2_000_000_000, durations, amounts, kinds).prop_flat_map(
         |(start, duration, total, kind)| {
             let end = start + duration;
             let cliff = start..=end;
@@ -476,15 +484,25 @@ fn case() -> impl Strategy<Value = Case> {
                         (MAX_TRANCHES as u128).min(total).min(duration as u128) as usize;
                     (cliff, 1usize..=max_count)
                         .prop_flat_map(move |(cliff, count)| {
+                            // count - 1 distinct times in start..end, in order: drawn with repeats in a
+                            // range shorter by count - 2, sorted, the i-th moved up by i. A set drawn
+                            // directly is thrown away on any repeat, which near a full range is nearly
+                            // every draw ("Too many local rejects").
+                            let before_end = count as u64 - 1;
                             (
                                 Just(cliff),
                                 0u128..=(total - count as u128),
-                                proptest::collection::btree_set(start..end, count - 1),
+                                proptest::collection::vec(0..=(duration - before_end), count - 1),
                                 proptest::collection::vec(any::<u64>(), count),
                             )
                         })
-                        .prop_map(move |(cliff, cliff_amount, times, weights)| {
-                            let mut times: Vec<u64> = times.into_iter().collect();
+                        .prop_map(move |(cliff, cliff_amount, mut offsets, weights)| {
+                            offsets.sort_unstable();
+                            let mut times: Vec<u64> = offsets
+                                .iter()
+                                .enumerate()
+                                .map(|(i, offset)| start + offset + i as u64)
+                                .collect();
                             times.push(end);
                             // Every tranche at least 1; the rest spread by weight,
                             // the remainder in the last one.
@@ -516,6 +534,18 @@ fn case() -> impl Strategy<Value = Case> {
             }
         },
     )
+}
+
+// A short schedule with almost as many tranches as seconds: on 22 Dec 2026 CI's run on main stopped with "Too
+// many local rejects" when the generator drew one, since a draw of distinct times was thrown away whole on any
+// repeat. Rare in `case()` (one duration in about a million is that short), always here.
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn short_schedules_with_many_tranches_are_generated(case in case_in(1u64..=200, Just(2u8))) {
+        prop_assert_eq!(case.schedule().validate(&big(case.total)), Ok(()));
+    }
 }
 
 proptest! {
