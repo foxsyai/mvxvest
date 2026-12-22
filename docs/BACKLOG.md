@@ -35,6 +35,27 @@ The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
 - ~~**The key's picture in sdk-dapp's sign window:**~~ Fixed for v0.2.1. For a Ledger and for MetaMask, sdk-dapp's own window loads the key's picture from where the API serves it: `media.multiversx.com` (`devnet-media.multiversx.com` on devnet). The content policy's `img-src` allowed neither, so the picture stayed blank. Each site's policy now names its own network's media host (`key_picture_img_policy.test.ts`). The nginx file is applied on the server before the deploys, like any other.
 - ~~**`scripts/src/tester.ts` pays no token fee.**~~ Fixed on 7 Dec 2026, with `flow.ts` and `gas.ts`, which had the same fault: each pays the total plus `tokenFeeOf(total, getTokenFee)` and the EGLD fee, as `dapp/src/vesting/client.ts` does. A devnet run of `tester.ts` (vestings 758 to 761) passed every step; devnet accepts the payments of the other two in simulation and refused the old ones. A test now reads every script that builds `create` by hand.
 
+## From the eighth audit
+
+- ~~**The fixes**~~ Done on 21 Dec 2026 (#45 to #47) and live as v0.2.3: [advisory GHSA-rhw3-h3wr-rvrg](https://github.com/foxsyai/mvxvest/security/advisories/GHSA-rhw3-h3wr-rvrg). Whoever cloned before then runs `bash scripts/install-hook.sh` once in each clone.
+- ~~**The points the audit could not confirm**~~ Checked on 21 Dec 2026:
+  - the devnet key writing the mainnet site through a link: closed since 8 Dec 2026, when both keys were bound with `rrsync -munge`, which turns a link an upload brings into one that leads nowhere;
+  - a refused payout pushed off the notice and the wallet's answer compared after signing: both held, fixed in #48;
+  - a bare `*` or `**` as the Grep glob in the review gate: no change, since a Grep with no glob recurses the same way and `.git` stays out through Claude Code's own exclusions and its deny of `.git`;
+  - the inline comment tool's arguments: no change, since the pinned action (v1.0.248) takes the repository and the pull request from the job, never from them. Check again when its pin moves;
+  - the nginx file's CI test, `nginx.js` and `configFacts`: fixed. The CI test reads the file without its comments and each location to its own closing brace, `nginx.js` refuses any directive it does not read and `configFacts` reads the code without its comments and refuses a fact given twice.
+- **The plain `./deploy.sh mainnet`**, the incident path of [RELEASING.md](RELEASING.md#incidents): it still installs, tests and builds in the maintainer's shell, where the deploy key is loaded. Next: build it in the release's sandbox, as `release.mjs build` does.
+- **The nonce sdk-dapp sets inside the signing call:** `send()` compares the answer's nonce with the one sdk-dapp set on the same objects, a move earlier audits allow (SNP-02). Telling it from a wallet's own move needs the nonce sdk-dapp reads inside the call: look again with the sdk-dapp 5.8 upgrade. With it, post a copy of the answer taken when the wallet returns, not the objects the wallet still holds.
+- **Smaller points left:**
+  - the notice of refused payouts caches each page on its own, so a read that takes page 1 fresh and page 2 from the cache can miss one that moved between them (25 failures of the wallet's own and a new one within two minutes);
+  - the payout check's answer is held back as too old when the minute's timer or the reader's return fires, not by its age when Sign is pressed;
+  - the owners' tool checks earlier payouts for one kind of action only, and `again` and `unread` are the signer's word; `sign` only warns when earlier payouts cannot be read, as older tests require;
+  - the list of more tokens shows bare identifiers without "unverified", and the Token page is not read again while open;
+  - a page at a new address, such as `/create/index.html`, is not seen by `verify.mjs` (it no longer answers for `/create`);
+  - the lockfile gate cannot tell an older, vulnerable version of the same package, and new pnpm settings must be added to its list;
+  - the release sandbox needs a Linux that lets an ordinary user create namespaces; its test can leave a folder behind when interrupted;
+  - a hanging `uses:` step (checkout, setup-node) can still end the daily watch without an issue; the real nginx test depends on Docker Hub for its pinned image.
+
 ## From the sixth audit
 
 - **At the next contract upgrade** (A6-FND-02): `create` refuses a total of more than 100 bytes, which no single transfer can pay out ([CONTRACT_SPEC.md](CONTRACT_SPEC.md) section 5, [DECISIONS.md](DECISIONS.md) #12). Then remove the `#[ignore]` of `finding_create_refuses_a_total_no_transfer_can_pay` in `contracts/vesting/tests/audit6_funds_fnd_02.rs`; it must pass. No upgrade is made for this alone.

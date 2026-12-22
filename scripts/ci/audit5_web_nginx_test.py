@@ -55,10 +55,43 @@ HOSTS = {
 }
 
 
+def code():
+    """CONF as nginx reads it: from a # outside quotes to the end of its line is a comment, and a rule
+    kept only there is no rule (eighth audit, open point 7)."""
+    lines = []
+    for line in CONF.split("\n"):
+        quote, i = None, 0
+        while i < len(line):
+            ch = line[i]
+            if quote:
+                if ch == "\\":
+                    i += 1
+                elif ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == "#":
+                line = line[:i]
+                break
+            i += 1
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def location_bodies(text):
+    """What each location block holds, up to its own closing brace: an inner block does not end it."""
+    for m in re.finditer(r"\blocation\b[^{;]*\{", text):
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[i], 0)
+            i += 1
+        yield text[m.end():i - 1]
+
+
 def blocks():
-    """The server blocks, as (server_name, text)."""
+    """The server blocks, as (server_name, text), without comments."""
     out = []
-    for text in re.split(r"^server \{$", CONF, flags=re.M)[1:]:
+    for text in re.split(r"^server \{$", code(), flags=re.M)[1:]:
         name = re.search(r"server_name ([^;]+);", text).group(1).strip()
         out.append((name, text))
     return out
@@ -176,12 +209,12 @@ class Policy(unittest.TestCase):
         for host in HOSTS:
             with self.subTest(host=host):
                 text = app_block(host)
-                for m in re.finditer(r"location[^{]*\{([^}]*)\}", text):
-                    self.assertNotIn("add_header", m.group(1), "a location's add_header drops the server's headers")
+                for body in location_bodies(text):
+                    self.assertNotIn("add_header", body, "a location's add_header drops the server's headers")
 
     def test_no_listing_no_maps_document_revalidated(self):
-        self.assertNotRegex(CONF, r"autoindex\s+on")
-        self.assertNotIn(".map", CONF)
+        self.assertNotRegex(code(), r"autoindex\s+on")
+        self.assertNotIn(".map", code())
         for host in HOSTS:
             with self.subTest(host=host):
                 text = app_block(host)
