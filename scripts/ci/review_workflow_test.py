@@ -18,6 +18,12 @@ src/__audit__/dec05/ops/FIN-OPS-04.test.ts, ported here), on 7 Dec 2026:
    code into the single line "Binary files differ".
 6. REV-9: the checkout lets actions/checkout fetch a fork's code, which it refuses under pull_request_target
    unless told; without it the review of every outside pull request fails at its first step.
+7. X-f8441267db (mvxsafe's audit of 21 Dec 2026): the review job runs in the environment "review", which only
+   main may use, so a workflow pushed on another branch cannot read the tokens as it could read repository secrets.
+
+On 22 Dec 2026 a refusal of Fable on the main token passed for a run that reached it, because Claude Code had made
+a small call of its own on another model first: the check after each run now asks whether that run's own model
+answered.
 
 Run: python3 scripts/ci/review_workflow_test.py   (needs git, bash and jq; without them it fails, never skips)
 
@@ -144,11 +150,21 @@ RUNS = [
 NO_MODEL = {"type": "result", "is_error": True, "total_cost_usd": 0, "modelUsage": {}}
 REACHED = {"type": "result", "is_error": True, "total_cost_usd": 0.42,
            "modelUsage": {"claude-fable-5-2": {"inputTokens": 1000}}}
+# What the first two runs on #52 left on 22 Dec 2026: Fable refused at once on the main token, but Claude Code had
+# already made a small call of its own on another model, so the record holds a cost and that model only. No
+# comment can come from such a run: the review's model never answered.
+OTHER_MODEL_ONLY = {"type": "result", "is_error": True, "total_cost_usd": 0.0003519, "num_turns": 1,
+                    "modelUsage": {"claude-haiku-5-5": {"contextWindow": 1000000, "maxOutputTokens": 128000}}}
+REACHED_AND_OTHER = {"type": "result", "is_error": True, "total_cost_usd": 0.4203519,
+                     "modelUsage": {"claude-haiku-5-5": {"inputTokens": 300}, "claude-fable-5-2": {"inputTokens": 1000}}}
+OPUS_REACHED = {"type": "result", "is_error": True, "total_cost_usd": 0.9,
+                "modelUsage": {"claude-haiku-5-5": {"inputTokens": 300}, "claude-opus-5-5": {"inputTokens": 1000}}}
+BILLED_UNKNOWN = {"type": "result", "is_error": True, "total_cost_usd": 0.42}
 
 
-def check(nxt, backup, record=None, verdict=None):
-    """The check after a run, in a fresh RUNNER_TEMP: whether the next run starts, and whether the record it read
-    is still there."""
+def check(nxt, backup, record=None, verdict=None, model="claude-fable-5-2"):
+    """The check after a run of this model, in a fresh RUNNER_TEMP: whether the next run starts, and whether the
+    record it read is still there."""
     import json
     with folder() as temp:
         rec = Path(temp) / "claude-execution-output.json"
@@ -158,7 +174,7 @@ def check(nxt, backup, record=None, verdict=None):
             (Path(temp) / "claude-review-verdict").write_text(verdict)
         out = Path(temp) / "output"
         status, said = run_step(step_script(REVIEW, "Did the review reach the model"), temp,
-                                {"RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(out), "NEXT": nxt,
+                                {"RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(out), "NEXT": nxt, "MODEL": model,
                                  "HAS_BACKUP": "true" if backup else "false"})
         assert status == 0, said
         return {"retry": out.read_text().strip() if out.exists() else "", "record_kept": rec.exists(), "said": said}
@@ -227,6 +243,36 @@ class ReviewRuns(unittest.TestCase):
         self.assertEqual(check("main", backup=True, record=NO_MODEL, verdict="block\nhigh: the fee differs\n")["retry"],
                          "retry=false")
         self.assertEqual(check("main", backup=True)["retry"], "retry=false")
+
+    def test_a_fable_run_billed_only_for_another_models_call_reached_no_model(self):
+        got = check("main", backup=True, record=OTHER_MODEL_ONLY)
+        self.assertEqual(got["retry"], "retry=true", got["said"])
+        self.assertIn("on the main token", got["said"])
+        self.assertFalse(got["record_kept"])
+
+    def test_an_opus_run_billed_only_for_another_models_call_reached_no_model(self):
+        got = check("backup", backup=True, record=OTHER_MODEL_ONLY, model="claude-opus-5-5")
+        self.assertEqual(got["retry"], "retry=true", got["said"])
+        self.assertIn("on the backup token", got["said"])
+
+    def test_a_run_whose_own_model_answered_is_never_followed_whatever_else_it_used_control(self):
+        self.assertEqual(check("main", backup=True, record=REACHED_AND_OTHER)["retry"], "retry=false")
+        self.assertEqual(check("backup", backup=True, record=OPUS_REACHED, model="claude-opus-5-5")["retry"],
+                         "retry=false")
+        # Fable's record read after an Opus run would still say "reached": each run is judged by its own model.
+        self.assertEqual(check("backup", backup=True, record=REACHED, model="claude-fable-5-2")["retry"],
+                         "retry=false")
+
+    def test_a_billed_run_whose_record_names_no_model_is_never_followed_control(self):
+        # Without the models it used, a billed run may have reached the review's model: never a second comment.
+        self.assertEqual(check("main", backup=True, record=BILLED_UNKNOWN)["retry"], "retry=false")
+
+    def test_each_check_is_told_the_model_of_the_run_before_it(self):
+        fable, opus = anchored("review_args")[0], anchored("opus_args")[0]
+        for name, args in (("Did the review reach the model", fable), ("Did the Opus review reach the model", opus),
+                           ("Did the backup review reach the model", fable)):
+            with self.subTest(check=name):
+                self.assertEqual(f"--model {step_env(REVIEW, name).get('MODEL')}", args)
 
     def test_the_verdict_names_fable_on_the_main_token_when_the_first_run_gave_it(self):
         got = enforce(["success", "skipped", "skipped", "skipped"], "pass\nread every file\n")
@@ -521,6 +567,50 @@ class AForksPullRequestIsReviewed(unittest.TestCase):
 
     def test_the_code_is_checked_out_in_one_step_only_control(self):
         self.assertEqual(len(re.findall(r"(?m)^ +- uses: actions/checkout@", REVIEW)), 1)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 7. X-f8441267db: the review tokens in the environment "review"
+# ---------------------------------------------------------------------------------------------------------------
+
+CREDENTIAL = "Require a credential (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)"
+
+
+def job_head(name):
+    """The lines of a job before its steps: where it runs and with what."""
+    start = REVIEW.find(f"\n  {name}:\n")
+    if start < 0:
+        raise AssertionError(f"the workflow has no job {name}")
+    return REVIEW[start:REVIEW.find("\n    steps:", start)]
+
+
+def setup_text():
+    """The comment at the top of the workflow, its lines joined."""
+    head = REVIEW[:REVIEW.find("\nname: claude-review")]
+    return " ".join(line.lstrip("#").strip() for line in head.splitlines())
+
+
+class TheTokensAreKeptFromOtherBranches(unittest.TestCase):
+    def test_the_review_job_runs_in_the_environment_review(self):
+        self.assertRegex(job_head("claude-review"), r"(?m)^    environment: review$")
+
+    def test_the_setup_sets_the_tokens_there_and_deletes_the_repository_secrets(self):
+        text = setup_text()
+        self.assertIn("gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo foxsyai/mvxvest", text)
+        self.assertNotIn("gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo", text)
+        self.assertIn("delete any repository secret of these names", text)
+
+    def test_a_missing_credential_names_the_environment(self):
+        # GitHub fills in the expression before the shell sees the script.
+        script = step_script(REVIEW, CREDENTIAL).replace("${{ github.repository }}", "example/repository")
+        with folder() as temp:
+            status, said = run_step(script, temp, {"KEY": "", "OAUTH": ""})
+        self.assertEqual(status, 1, said)
+        self.assertIn("set in the environment review", said)
+        self.assertIn("gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo example/repository", said)
+
+    def test_the_report_keeps_the_apps_key_in_the_environment_checks_control(self):
+        self.assertRegex(job_head("report"), r"(?m)^    environment: checks$")
 
 
 if __name__ == "__main__":
