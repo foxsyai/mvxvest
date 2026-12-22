@@ -113,6 +113,7 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     vite();
     mkdirSync(out(), { recursive: true });
     writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
+    writeFileSync(join(out(), 'version.txt'), 'an earlier build\n');
     const run = site();
     assert.equal(run.code, 0, run.all);
     assert.equal(readFileSync(join(out(), 'version.txt'), 'utf8'), `${commit} devnet\n`);
@@ -159,12 +160,29 @@ describe('one site built for a deploy that is no release', { skip }, () => {
       rmSync(out(), { recursive: true, force: true });
       mkdirSync(out());
       writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
+      writeFileSync(join(out(), 'version.txt'), 'an earlier build\n');
       const run = site();
       assert.equal(run.code, 1, run.all);
       assert.match(run.all, said);
-      assert.deepEqual(readdirSync(out()), ['old.txt']);
+      assert.deepEqual(readdirSync(out()).sort(), ['old.txt', 'version.txt']);
     });
   }
+
+  // --out is removed before the build is copied there: a slip (--out ~) took a folder of the user with it (the
+  // review of the follow-up). Only an earlier build, or nothing, is replaced.
+  it('leaves a folder that holds no earlier build as it is, before it builds', () => {
+    jest('exit 0');
+    vite();
+    rmSync(out(), { recursive: true, force: true });
+    mkdirSync(out());
+    writeFileSync(join(out(), 'notes.txt'), 'of the user');
+    const run = site();
+    assert.equal(run.code, 1, run.all);
+    assert.match(run.all, /REFUSING: .*dapp\/build holds no version\.txt/);
+    assert.doesNotMatch(run.all, /The tests under/);
+    assert.deepEqual(readdirSync(out()), ['notes.txt']);
+    rmSync(out(), { recursive: true, force: true });
+  });
 
   it('stops when a test fails', () => {
     jest('exit 3');
