@@ -197,12 +197,24 @@ class Gate(unittest.TestCase):
                      "*.rs\ufeff.git/config", "src/*.rs\u00a0.git/*", "*.md\u200b.git/config"):
             self.refused("Grep", pattern="token", glob=glob)
             self.refused("Glob", pattern=glob)
-        # A bare * or ** also matches .git, but that is recursion: Claude Code's own excludes and the
-        # Read(./.git/**) deny keep .git out of it (checked live on 2.1.283); refusing it would
-        # refuse **/*.rs.
-        for glob in ("*", "**/*", "**/config", ".github/**", "**/.gitignore", "*.md", "app/[id]/*.tsx", "src/[ab]*.rs"):
+        # A bare * or ** beside a named segment is recursion; refusing it would refuse **/*.rs.
+        for glob in ("**/config", ".github/**", "**/.gitignore", "*.md", "app/[id]/*.tsx", "src/[ab]*.rs"):
             self.allowed("Grep", pattern="token", glob=glob)
             self.allowed("Glob", pattern=glob)
+        for glob in ("*", "**/*"):
+            self.allowed("Glob", pattern=glob)
+
+    def test_a_grep_glob_that_matches_everything_is_refused(self):
+        # Claude Code 2.1.296 passes `!.git` to ripgrep before the glob asked for, and the last glob
+        # that matches wins: one made of * and ** alone brings .git back, and only the
+        # Read(./.git/**) deny is left (mvxsafe's X-266edf72f8, audit of 21 Dec 2026).
+        for glob in ("*", "**", "**/*", "**/**", "/**", "*/", "*/*", "*.rs,*", "*.rs **", "{*,src/*.rs}", "{**/,}*"):
+            code, err = self.call("Grep", pattern="token", glob=glob)
+            self.assertEqual(code, 2, f"Grep glob {glob!r} was let through (exit {code})")
+            self.assertIn("leave glob out", err)
+        # Without a glob the search is the same and `!.git` stands.
+        self.allowed("Grep", pattern="token")
+        self.allowed("Grep", pattern="token", path="src", glob="**/*.rs")
 
     # ---- refused: symlinks the PR commits ----------------------------------------------------------
 
@@ -306,7 +318,12 @@ class Gate(unittest.TestCase):
 
     def test_each_bash_rule_refuses_with_its_own_reason(self):
         self.bash_refused("gh pr view 251 --jq env", "does not allow '--jq'")
-        self.bash_refused("gh pr view 251 --comments=true", "--comments takes no value")
+        self.bash_refused("gh pr diff 251 --name-only=true", "--name-only takes no value")
+        # The comments as gh prints them say nothing of who wrote them; discussion.md marks each with what
+        # the account is to the repository (mvxsafe's X-0db328789c, audit of 21 Dec 2026).
+        self.bash_refused("gh pr view 251 --comments", "discussion.md")
+        self.bash_refused("gh pr view 251 -c", "discussion.md")
+        self.bash_refused("gh pr view 251 --comments=true", "discussion.md")
         self.bash_refused("gh pr view \\\n251", "line continuation")
         self.bash_refused("gh pr view 251\r", "control character")
         self.bash_refused("gh pr view 25\x011", "control character")
@@ -319,7 +336,7 @@ class Gate(unittest.TestCase):
 
     def test_the_gh_commands_the_reviewer_needs_are_allowed(self):
         for c in ("gh pr diff 251", "gh pr diff 251 --name-only", "gh pr diff 251 --patch --color never",
-                  "gh pr view 251", "gh pr view 251 --json files,title,body", "gh pr view 251 --comments",
+                  "gh pr view 251", "gh pr view 251 --json files,title,body",
                   f"gh pr view 251 --repo {REPO}", f"gh pr view -R {REPO} 251", f"gh pr diff --repo={REPO} 251",
                   f"gh pr view https://github.com/{REPO}/pull/251",
                   "gh pr comment 251 --body 'Claude review: PASS'",
