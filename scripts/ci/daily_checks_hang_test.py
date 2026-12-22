@@ -77,6 +77,24 @@ class ACheckThatHangs(unittest.TestCase):
                 spent = sum(int(number) * UNITS[unit] for number, unit in limits)
                 self.assertLessEqual(spent, (minutes_of(text, job) - BEFORE) * 60, "the job's own limit comes first")
 
+    def test_an_action_that_hangs_is_a_failed_step_too(self):
+        """The runner fails a step past its own timeout-minutes (StepsRunner.cs: TaskResult.Failed); past the job's
+        it cancels the job. So every `uses:` step has a limit, and all limits of a job fit into the job's."""
+        for file in ("release-watch.yml", "dependency-audit.yml"):
+            text = (ROOT / ".github/workflows" / file).read_text()
+            for job in re.findall(r"(?m)^  (\w+):$", text[text.index("\njobs:"):]):
+                with self.subTest(workflow=file, job=job):
+                    body = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \S|\Z)", text).group(1)
+                    steps = re.split(r"(?m)^      - ", body.split("    steps:\n", 1)[1])[1:]
+                    spent = 0
+                    for step in steps:
+                        own = re.search(r"(?m)^        timeout-minutes: (\d+)$", step)
+                        if step.startswith("uses:"):
+                            self.assertIsNotNone(own, step.splitlines()[0])
+                        limits = [int(n) * UNITS[u] for n, u in re.findall(r"\btimeout -k \d+ (\d+)([sm]?) ", step)]
+                        spent += int(own.group(1)) * 60 if own else sum(limits)
+                    self.assertLess(spent, minutes_of(text, job) * 60, "the job's own limit comes first")
+
 
 if __name__ == "__main__":
     unittest.main()

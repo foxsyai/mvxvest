@@ -118,7 +118,7 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), { stat
 /**
  * A fake network for one release. Change `world` to tamper: world.files,
  * world.headers, world.cache, world.page, world.served, world.redirects,
- * world.chain, world.collections, world.nfts, world.txs, world.down.
+ * world.chain, world.collections, world.nfts, world.txs, world.down, world.oldNginx.
  */
 export const fakeWorld = (manifest, release) => {
   const world = { files: {}, headers: {}, cache: {}, served: {}, redirects: {}, chain: {}, collections: {}, nfts: {}, txs: {}, down: [], asked: [] };
@@ -167,6 +167,9 @@ export const fakeWorld = (manifest, release) => {
           const cache = world.cache[network][path];
           return new Response(world.files[network][path], { status: 200, headers: { ...headers, ...(cache ? { 'cache-control': cache } : {}) } });
         }
+        // The nginx file answers 404 for a page or an SVG it does not name; the one before it sent the document
+        // (world.oldNginx).
+        if (!world.oldNginx && /\.(?:html?|svgz?)$/i.test(path)) return new Response('not found', { status: 404, headers });
         return document();
       }
       if (url === `${api}/accounts/${chain.api.address}`) return json(chain.api);

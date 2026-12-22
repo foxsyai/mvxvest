@@ -345,11 +345,11 @@ Storage layout must stay compatible: never reuse the old storage name
 
 ## The site
 
-`dapp/deploy.sh mainnet` or `devnet` ships the tip of origin/main and nothing else. It refuses an older commit (`OLD_COMMIT=1` ships one on purpose, for a rollback), changed files, files git ignores and files hidden from git status. It refuses a high advisory in `pnpm audit`, a development build and a site whose `contractCodeHashes` do not list the hash the network runs. It uploads all files at once, then deletes whatever else is in the web root, also in the `.~tmp~` folders rsync itself leaves alone.
+`dapp/deploy.sh mainnet` or `devnet` ships the tip of origin/main and nothing else. It refuses an older commit (`OLD_COMMIT=1` ships one on purpose, for a rollback), changed files, files git ignores and files hidden from git status. It refuses a high advisory in `pnpm audit`, a development build and a site whose `contractCodeHashes` do not list the hash the network runs. The tests and the build run in the release's sandbox on a fresh clone of the commit, away from your files and the deploy key; on a machine that cannot make one, `UNSANDBOXED=<commit>` (its first 7 characters, as deploy.sh says) builds that commit in your shell, on purpose: a value left in the shell's settings builds nothing. It uploads all files at once, then deletes whatever else is in the web root, also in the `.~tmp~` folders rsync itself leaves alone.
 
 `dapp/deploy.sh mainnet --release <folder>` ships a signed release instead ([RELEASING.md](RELEASING.md)): the same gates, then the signature and every file checked against the release, no install and no build; after the upload the live site is checked against the release. A plain deploy says that it is not a signed release: from then on the check of the site fails until a release covers it ([RELEASING.md](RELEASING.md#incidents)).
 
-After a change to `scripts/server/nginx-mvxvest.io.conf`, back up the server's file, copy it, run `nginx -t` and reload. A release's headers come from this file at its commit, so the server must run that file before the release's live check passes.
+After a change to `scripts/server/nginx-mvxvest.io.conf`, back up the server's file, copy it, run `nginx -t` and reload. A release's headers come from this file at its commit, so the server must run that file before the release's live check passes. An SVG can run scripts, so the server opens one as a picture of the site only by its own line: a new SVG in `dapp/public/` needs that line on both hosts first (`scripts/ci/nginx_documents_test.py` says so).
 
 ## Incident runbook
 

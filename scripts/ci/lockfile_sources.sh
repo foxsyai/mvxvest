@@ -31,7 +31,8 @@
 #   8. a package.json with settings for pnpm (its `pnpm` key), or one that cannot be read.
 #
 # What it cannot tell: that the locked version is the one the ranges would resolve to. An older version of the same
-# package, or a dependency more, still comes from the registry under its own name.
+# package, or a dependency more, still comes from the registry under its own name. CI compares the versions with the
+# base commit's (lockfile_versions.py).
 #
 # dapp/deploy.sh runs this before it installs. CI runs it before each of its two installs.
 #

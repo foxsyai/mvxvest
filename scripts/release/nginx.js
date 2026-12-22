@@ -89,12 +89,45 @@ export const cacheOfExpires = (value) => {
 // change what a host answers without the release saying so: refused (eighth audit, open point 8).
 const KNOWN = {
   file: ['server'],
-  server: ['listen', 'server_name', 'root', 'index', 'add_header', 'return', 'location', 'disable_symlinks', 'ssl_certificate', 'ssl_certificate_key', 'ssl_dhparam', 'include'],
-  location: ['expires', 'try_files', 'access_log', 'root', 'return']
+  server: ['listen', 'server_name', 'root', 'index', 'add_header', 'return', 'location', 'disable_symlinks', 'types', 'default_type', 'ssl_certificate', 'ssl_certificate_key', 'ssl_dhparam', 'include'],
+  location: ['expires', 'try_files', 'access_log', 'root', 'return', 'types', 'default_type']
 };
 // The certificate tool's TLS settings: no header, no path.
 const INCLUDES = ['/etc/letsencrypt/options-ssl-nginx.conf'];
+// What each kind of file is sent as. A file sent as a page or as an SVG can run scripts on the site's address,
+// so another pair here is refused, and a file of no type is a download.
+const TYPES = {
+  html: 'text/html', css: 'text/css', js: 'application/javascript', json: 'application/json', webmanifest: 'application/manifest+json',
+  pdf: 'application/pdf', txt: 'text/plain', woff: 'font/woff', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg',
+  jpeg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', svg: 'image/svg+xml'
+};
+export const DEFAULT_TYPE = 'application/octet-stream';
+/** A types block as nginx reads it: each extension, lowercased, to its type; null where the block has none. */
+const typesOf = (list) => {
+  const block = one(list, 'types')?.block;
+  if (!block) return null;
+  const map = new Map();
+  for (const { name, args } of block) for (const extension of args) map.set(extension.toLowerCase(), name);
+  return map;
+};
+/** The extension nginx reads from an address: after the last dot of its last part, none for a name that starts with a dot. */
+const extensionOf = (uri) => {
+  for (let i = uri.length - 1; i > 1; i--) {
+    if (uri[i] === '/') return '';
+    if (uri[i] === '.' && uri[i - 1] !== '/') return uri.slice(i + 1).toLowerCase();
+  }
+  return '';
+};
+const typesAreKnown = (list) => {
+  for (const { name, args, block } of one(list, 'types')?.block ?? []) {
+    const odd = block || !args.length ? name : args.find((extension) => !Object.hasOwn(TYPES, extension) || TYPES[extension] !== name);
+    if (odd !== undefined) throw new Error(`the nginx file sends ${odd} as ${name}, which this tool does not know: not supported`);
+  }
+  const fallback = one(list, 'default_type')?.args.join(' ');
+  if (fallback !== undefined && fallback !== DEFAULT_TYPE) throw new Error(`the nginx file has default_type ${fallback}: not supported`);
+};
 const onlyKnown = (list, where) => {
+  typesAreKnown(list);
   for (const d of list) {
     if (!KNOWN[where].includes(d.name)) throw new Error(`the nginx file has ${d.name} in a ${where === 'file' ? 'top level' : where} block, which this tool does not read: not supported`);
     if (d.name === 'include' && (d.args.length !== 1 || !INCLUDES.includes(d.args[0]))) {
@@ -132,6 +165,8 @@ const serversOf = (tree) => {
       names: one(list, 'server_name')?.args ?? [],
       https,
       root: one(list, 'root')?.args[0] ?? null,
+      typed: Boolean(one(list, 'types')?.block && one(list, 'default_type')),
+      types: typesOf(list),
       headers,
       ret: one(list, 'return')?.args ?? null,
       locations
@@ -165,14 +200,36 @@ export const hostRules = (text, host) => {
   const [server] = site;
   const cacheOf = (path) => {
     const location = pickLocation(server.locations, `/${path}`);
-    if (location && one(location.block, 'return')) throw new Error(`/${path} is a redirect in the nginx file, not a file`);
+    const answer = location ? one(location.block, 'return')?.args.join(' ') : undefined;
+    if (answer === '404') throw new Error(`/${path} is answered with 404 by the nginx file: the server would not send it`);
+    if (answer !== undefined) throw new Error(`/${path} is a redirect in the nginx file, not a file`);
     return locationCache(location);
+  };
+  // What nginx sends a file as: by the types of the location that answers it, which replace the server's, and
+  // DEFAULT_TYPE (a download) for an extension none of them names.
+  const typeOf = (path) => {
+    const uri = `/${path}`;
+    const location = pickLocation(server.locations, uri);
+    const types = (location && typesOf(location.block)) ?? server.types ?? new Map();
+    return types.get(extensionOf(uri)) ?? DEFAULT_TYPE;
   };
   // A route of the single page app is no file: try_files ends in the document,
   // which nginx then serves under its own location's rules.
   const root = pickLocation(server.locations, '/');
   const fallback = root ? one(root.block, 'try_files')?.args.at(-1) : undefined;
   if (fallback !== '/index.html') throw new Error(`the nginx file does not answer routes of ${host} with /index.html`);
+  // Known directives, for the hosts that only redirect: in a site they would answer some addresses with something
+  // that is no file of it, and nothing here would say so; a 404 is no such answer (eighth audit, open point 8).
+  if (!server.typed) throw new Error(`the nginx file gives ${host} no types and default_type of its own, so an added file could open as a page: not supported`);
+  if (server.ret) throw new Error(`the nginx file answers ${host} with a return beside its folder: not supported`);
+  for (const { modifier, pattern, block } of server.locations) {
+    const files = one(block, 'try_files')?.args.join(' ');
+    // Alone in its location: nginx returns before it looks for a file.
+    const gone = one(block, 'return')?.args.join(' ') === '404' && block.length === 1;
+    if ((one(block, 'return') && !gone) || one(block, 'root') || (files !== undefined && files !== '$uri /index.html')) {
+      throw new Error(`the location ${`${modifier} ${pattern}`.trim()} of ${host} does not answer with the files of its folder: not supported`);
+    }
+  }
   const target = `https://${host}/`;
   const redirects = [];
   for (const other of servers) {
@@ -187,5 +244,5 @@ export const hostRules = (text, host) => {
     }
   }
   redirects.sort((a, b) => (a.from < b.from ? -1 : 1));
-  return { headers: server.headers, cacheOf, documentCache: cacheOf('index.html'), redirects };
+  return { headers: server.headers, cacheOf, typeOf, documentCache: cacheOf('index.html'), redirects };
 };

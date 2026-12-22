@@ -61,6 +61,19 @@ jobs:
             exit 1
           fi
 
+      # No package of the two lockfiles goes back to an older version than the base has without a line in
+      # scripts/ci/lockfile_downgrades.txt, nor to other bytes for the same version. The base is what main had
+      # before a push; otherwise the first parent of the commit tested, for a pull request main itself. The checkout
+      # is shallow: it has the parent's name, read from the commit object, and not the parent, so that is fetched.
+      # The repository is public: no token is needed.
+      - name: No locked package goes back to an older version
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          base="${BEFORE:-$(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p' | sed -n 1p)}"
+          git fetch --no-tags --depth=1 origin "$base"
+          python3 scripts/ci/lockfile_versions.py "$base" dapp/pnpm-lock.yaml scripts/pnpm-lock.yaml
+
       - name: The reviewer's workspace gate holds
         run: python3 scripts/ci/test_review_gate.py
 
@@ -136,14 +149,11 @@ jobs:
           sc-meta reproducible-build build --docker-image multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963 \
             --project . --contract mvxvest --no-docker-interactive --no-docker-tty --overwrite
           python3 - <<'PY'
-          import base64, json, re, time, urllib.request
+          import base64, json, subprocess, time, urllib.request
           built = open('output-docker/mvxvest/mvxvest.codehash.txt').read().strip()
-          config = open('dapp/src/config/config.mainnet.ts').read()
-          listed = re.search(r'contractCodeHashes = \[([^\]]*)\]', config).group(1)
-          # A hash commented out inside the array is not listed.
-          listed = re.sub(r'//[^\n]*|/\*.*?\*/', '', listed, flags=re.S)
-          known = re.findall(r'[0-9a-f]{64}', listed)
-          contract = re.search(r"contractAddress =\s*'(erd1[0-9a-z]{58})'", config).group(1)
+          # The facts a release signs: not one left in a comment or a string (eighth audit, open point 9).
+          facts = json.loads(subprocess.check_output(['node', 'scripts/release/release.mjs', 'facts', 'mainnet']))
+          known, contract = facts['codeHashes'], facts['address']
           for attempt in range(3):
               try:
                   with urllib.request.urlopen(f'https://api.multiversx.com/accounts/{contract}?fields=codeHash', timeout=30) as answer:
@@ -204,9 +214,12 @@ jobs:
       # file written, a commit made and a tracked symbolic link while it runs (sixth audit, A6-OPS-05 and A6-OPS-06).
       # rsync, ssh and curl are stand-ins that only record, origin is a local copy and this job holds no key, so it
       # runs without the `unshare -rn` a laptop with a deploy key wants. It needs the node_modules installed above.
+      # The site it ships is built in the release's sandbox: for the setting, see "The sandbox of the release build".
       - name: deploy.sh ships only its own commit
         working-directory: .
-        run: node scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs
 
   # The owner's tool, which proposes, signs and performs multisig actions (fifth audit, WEB-2). Its tests run it
   # against stand-ins for the network: no key and no network. They need only a contract address (a state file git
@@ -259,14 +272,17 @@ jobs:
           MVXVEST_SANDBOX_REQUIRED: '1'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          node --test scripts/release/tests/sandbox.test.mjs
-      - name: The real nginx follows no link out of a site
+          node --test scripts/release/tests/sandbox.test.mjs scripts/release/tests/build_one.test.mjs
+      - name: The real nginx follows no link out of a site and opens only the release's documents
         working-directory: .
         env:
           NGINX_TEST_REQUIRED: '1'
         run: |
-          docker pull --quiet nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de # 1.29-alpine
+          # Docker Hub, or the same bytes from Amazon's public registry when it does not answer. 1.29-alpine.
+          timeout -k 5 2m docker pull --quiet nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de ||
+            timeout -k 5 2m docker pull --quiet public.ecr.aws/docker/library/nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
           python3 scripts/ci/nginx_symlinks_test.py
+          python3 scripts/ci/nginx_documents_test.py
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for. The review workflow as
       # mvxsafe's: its runs, its clean-up and hand check, the discussion and the diff the reviewer reads. Every
@@ -296,6 +312,7 @@ jobs:
           python3 scripts/ci/audit6_funds_fnd_01_recovery_proof_test.py
           python3 scripts/ci/hook_install_test.py
           python3 scripts/ci/lockfile_sources_test.py
+          python3 scripts/ci/lockfile_versions_test.py
           python3 scripts/ci/audit6_funds_fnd_03_owner_powers_test.py
           python3 scripts/ci/audit6_funds_fnd_04_stale_proposal_test.py
           python3 scripts/ci/audit8_nr24_contract_owner_proof_test.py

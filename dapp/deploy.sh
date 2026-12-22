@@ -84,10 +84,10 @@ fi
 # audit, the tests and the build take minutes. A file written or a commit made
 # in that time used to ship under this commit's name (sixth audit, A6-OPS-05).
 COMMIT="$(git rev-parse HEAD)"
-# A release is checked by the commit's own verifier and key file: they are held
-# to the commit like dapp/ is.
-GATED=(. :/scripts/server/nginx-mvxvest.io.conf)
-[ -z "$RELEASE" ] || GATED+=(:/scripts/release :/release-key.pub)
+# The release tools build the site, read its config's facts and check a release,
+# with the commit's key file, and the lockfile check runs below: they are held to
+# the commit like dapp/ is.
+GATED=(. :/scripts/server/nginx-mvxvest.io.conf :/scripts/release :/release-key.pub :/scripts/ci)
 tree_gates() {
   [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
     { echo "REFUSING: the commit changed while this script ran ($(git rev-parse --short HEAD), not ${COMMIT:0:7})."; exit 1; }
@@ -101,12 +101,12 @@ tree_gates() {
   [ -z "$stray" ] || { echo "REFUSING: files git ignores would ship or change the build:"; echo "$stray" | sed 's/^/  /'; exit 1; }
   # Nor is git status told about a tracked file flagged skip-worktree or
   # assume-unchanged, which then ships changed (OPZ-01).
-  flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
+  flagged="$(git ls-files -v -- "${GATED[@]}" | grep -E '^[a-zS] ' || true)"
   [ -z "$flagged" ] || { echo "REFUSING: files hidden from git status (skip-worktree or assume-unchanged):"; echo "$flagged" | sed 's/^/  /'; exit 1; }
   # A tracked symbolic link passes every check above, while Vite copies what it
   # points to: a file of this machine, outside the repository (sixth audit,
-  # A6-OPS-06). dapp/ has none.
-  links="$(git ls-files -s -- . | grep '^120000' || true)"
+  # A6-OPS-06). There are none.
+  links="$(git ls-files -s -- "${GATED[@]}" | grep '^120000' || true)"
   [ -z "$links" ] || { echo "REFUSING: tracked symbolic links, whose targets would ship:"; echo "$links" | sed 's/^/  /'; exit 1; }
 }
 tree_gates
@@ -159,16 +159,16 @@ case "$NETWORK" in
   *)       API="https://devnet-api.multiversx.com" ;;
 esac
 CONFIG="src/config/config.$NETWORK.ts"
-CONTRACT="$(tr -d ' \n' < "$CONFIG" | grep -oE "contractAddress='erd1[02-9ac-hj-np-z]{58}'" | cut -d"'" -f2 || true)"
-[ -n "$CONTRACT" ] || { echo "REFUSING: no contract address in $CONFIG."; exit 1; }
+# The facts a release signs, read the same way: not one left in a comment or a
+# string while the site is built with another (eighth audit, open point 9).
+FACTS="$(node "$HERE/../scripts/release/release.mjs" facts "$NETWORK")" ||
+  { echo "REFUSING: could not read the contract and its code hashes from $CONFIG (above)."; exit 1; }
+CONTRACT="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["address"])' "$FACTS")"
 CODE_HASH="$(curl -fsS --max-time 30 --retry 2 "$API/accounts/$CONTRACT?fields=codeHash")" ||
   { echo "REFUSING: could not read the code hash of $CONTRACT from $API."; exit 1; }
-python3 - "$CONFIG" "$CODE_HASH" <<'PY'
-import base64, json, re, sys
-config, answer = open(sys.argv[1]).read(), sys.argv[2]
-listed = re.search(r'contractCodeHashes = \[([^\]]*)\]', config)
-# A hash commented out inside the array is not listed.
-known = re.findall(r'[0-9a-f]{64}', re.sub(r'//[^\n]*|/\*.*?\*/', '', listed.group(1), flags=re.S)) if listed else []
+python3 - "$CONFIG" "$CODE_HASH" "$FACTS" <<'PY'
+import base64, json, sys
+answer, known = sys.argv[2], json.loads(sys.argv[3])['codeHashes']
 try:
     live = base64.b64decode(json.loads(answer)['codeHash'], validate=True).hex()
 except (ValueError, KeyError, TypeError):
@@ -198,11 +198,30 @@ if [ -n "$RELEASE" ]; then
     { echo "REFUSING: the release in $RELEASE is not exactly the signed release of $COMMIT for $NETWORK (above)."; exit 1; }
   BUILD="$STAGE/site/$NETWORK"
 else
-  pnpm -s "copy-$NETWORK-config"
-  pnpm -s exec jest --bail=0 --silent
-
+  # The packages' code runs in the tests and in the build. In this shell it could
+  # read the deploy key, an SSH agent or the working copy: it runs in the release
+  # build's sandbox, on a fresh clone of the commit (eighth audit, backlog). That
+  # needs a Linux whose users can make namespaces; elsewhere only on purpose.
+  # The sandbox does not see this shell's NODE_ENV, but whoever set it expects
+  # another build than the one that would ship.
+  [ "${NODE_ENV:-production}" = production ] ||
+    { echo "REFUSING: NODE_ENV=$NODE_ENV in this shell asks for a development build. Unset it first."; exit 1; }
   echo "Building for $NETWORK..."
-  pnpm "build-$NETWORK"
+  if [ -n "${UNSANDBOXED:-}" ]; then
+    # Asked for by the commit it builds, so a value left in a shell's settings builds nothing here.
+    [ "$UNSANDBOXED" = "${COMMIT:0:7}" ] ||
+      { echo "REFUSING: UNSANDBOXED is $UNSANDBOXED, not this commit: UNSANDBOXED=${COMMIT:0:7} builds ${COMMIT:0:7} in this shell, on purpose."; exit 1; }
+    echo "WARNING: UNSANDBOXED=${COMMIT:0:7}: the packages' code runs in this shell and can read what you can, the deploy key too."
+    pnpm -s "copy-$NETWORK-config"
+    pnpm -s exec jest --bail=0 --silent
+    pnpm "build-$NETWORK"
+    # Held to the nginx file's types as the sandboxed build is (the review of the eighth audit's follow-up).
+    node "$HERE/../scripts/release/release.mjs" describe "$NETWORK" "$HERE/build" ||
+      { echo "REFUSING: the build holds what the release would refuse (above)."; exit 1; }
+  else
+    node "$HERE/../scripts/release/release.mjs" site "$NETWORK" --commit "$COMMIT" --out "$HERE/build" ||
+      { echo "REFUSING: the tests or the build did not pass in the sandbox (above). On a machine that cannot make one, UNSANDBOXED=${COMMIT:0:7} builds ${COMMIT:0:7} in this shell, on purpose."; exit 1; }
+  fi
   BUILD=build
   [ "$NETWORK" != mainnet ] ||
     echo "NOTE: not a signed release. scripts/release/verify.mjs fails for mvxvest.io until a release covers it or until the team says publicly why (docs/RELEASING.md, incidents)."
@@ -210,6 +229,10 @@ fi
 
 # The working copy is still what the gates saw at the start (A6-OPS-05).
 tree_gates
+
+# Plain files only, whoever built them: rsync would send a link as it is.
+odd="$(find "$BUILD" ! -type f ! -type d)"
+[ -z "$odd" ] || { echo "REFUSING: $BUILD/ holds what are neither files nor folders:"; echo "$odd" | sed 's/^/  /'; exit 1; }
 
 # The bundle has to say, twice and independently, that it is what we are about
 # to publish: the marker the build writes from its config, and the network that

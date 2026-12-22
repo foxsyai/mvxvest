@@ -22,6 +22,14 @@
 //       every file of <folder>/devnet and <folder>/mainnet with its sha256, then the
 //       sha256 of that list: what CI prints for every commit of main.
 //
+//   node scripts/release/release.mjs facts <network>
+//       the contract, its code hashes, the key collections and the owner that the network's config
+//       names: what deploy.sh and CI compare with the chain.
+//
+//   node scripts/release/release.mjs site <network> --commit <sha> --out <folder>
+//       one site, tested and built in the same sandbox with the packages of this working copy, for a
+//       deploy that is no release. deploy.sh runs it.
+//
 //   node scripts/release/release.mjs anchor <erd1 wallet> [--network devnet]
 //       prints the proposal a board member sends so that the owners' multisig
 //       names the keys of release-key.pub on chain (the trust root). It sends and
@@ -35,12 +43,16 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -48,7 +60,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { blake2b256Hex } from './blake2b.js';
@@ -80,7 +92,8 @@ import {
   sha256,
   signatureLine
 } from './manifest.js';
-import { hostRules } from './nginx.js';
+import { DEFAULT_TYPE, hostRules } from './nginx.js';
+import { configFacts } from './config.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
@@ -198,63 +211,9 @@ const keysAt = (repo, commit) => {
 
 // --- what the commit's own files say ---------------------------------------------------------
 
-/**
- * The text of a TypeScript file without its comments. Strings stay whole, with what they hold
- * (`'https://...'`, `"/*"`); a comment becomes one space, a line comment keeps its line end.
- */
-export const withoutComments = (text) => {
-  let out = '';
-  for (let i = 0; i < text.length; ) {
-    const c = text[i];
-    if (c === "'" || c === '"' || c === '`') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
-    } else if (text.startsWith('//', i)) {
-      const end = text.indexOf('\n', i);
-      out += ' ';
-      i = end < 0 ? text.length : end;
-    } else if (text.startsWith('/*', i)) {
-      const end = text.indexOf('*/', i + 2);
-      if (end < 0) throw new Error('a comment in the config never ends');
-      out += ' ';
-      i = end + 2;
-    } else {
-      out += c;
-      i += 1;
-    }
-  }
-  return out;
-};
-
-/** The one match of `pattern` in `code`; a second one is refused. */
-const only = (code, pattern, what, network) => {
-  const found = [...code.matchAll(new RegExp(pattern.source, 'g'))];
-  if (found.length > 1) throw new Error(`config.${network}.ts gives ${what} twice`);
-  return found[0]?.[1];
-};
-
-/**
- * The contract facts a network's config names, as the site checks them. Read from the code
- * without its comments: a fact left in a comment above the real one was the one signed and
- * checked while the bundle used the other (eighth audit, open point 9). A fact given twice is
- * refused.
- */
-export const configFacts = (text, network) => {
-  const code = withoutComments(String(text));
-  const address = only(code, /\bcontractAddress\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the contract address', network);
-  const listed = only(code, /\bcontractCodeHashes\s*=\s*\[([^\]]*)\]/, 'the code hashes', network);
-  const codeHashes = listed ? listed.match(/[0-9a-f]{64}/g) ?? [] : [];
-  const collections = only(code, /\bkeyCollections\s*=\s*\{([^}]*)\}/, 'the key collections', network) ?? '';
-  const claim = only(collections, /\bclaim:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/, 'the claim key collection', network);
-  const cancel = only(collections, /\bcancel:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/, 'the cancel key collection', network);
-  const owner = only(code, /\bownerMultisig(?:\s*:\s*string)?\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the owner', network);
-  if (!address || !codeHashes.length || !claim || !cancel || !owner) {
-    throw new Error(`config.${network}.ts does not name the contract, its code hashes, both key collections and the owner`);
-  }
-  return { address, codeHashes, collections: { claim, cancel }, owner };
-};
+// The contract facts a network's config names (config.js); deploy.sh and ci.yml ask for the same ones with
+// `release.mjs facts <network>`.
+export { configFacts };
 
 /** The builder image CI's reproducible build uses, by its digest. */
 export const builderImageOf = (ciYml) => {
@@ -270,7 +229,17 @@ export const describeSite = (network, dir, nginxText) => {
   const files = {};
   for (const [path, file] of Object.entries(hashTree(dir))) {
     if (path in BESIDE) throw new Error(`the ${network} build holds ${path}, the name of the release itself`);
-    files[path] = { ...file, cache: rules.cacheOf(path), ...(path.startsWith('nft/') ? { wallets: true } : {}) };
+    let cache;
+    try {
+      cache = rules.cacheOf(path);
+    } catch (error) {
+      throw new Error(`the ${network} build holds ${path}, but ${error.message}`);
+    }
+    // A file of a kind the nginx file does not name would be a download on the live site, and nothing else says so.
+    if (rules.typeOf(path) === DEFAULT_TYPE) {
+      throw new Error(`the ${network} build holds ${path}, which the server would send as a download (${DEFAULT_TYPE}): name its kind in the nginx file or leave it out of the build`);
+    }
+    files[path] = { ...file, cache, ...(path.startsWith('nft/') ? { wallets: true } : {}) };
   }
   if (!files['index.html'] || !files['version.txt']) throw new Error(`the ${network} build has no index.html or version.txt`);
   const page = pageNames(readFileSync(join(dir, 'index.html'), 'utf8'));
@@ -362,13 +331,14 @@ const scrubbedEnv = (work) => ({
  * named, no process but its own. It reads nothing and writes to a pipe, so it never holds the terminal that is
  * asked for the passphrase after the build. Returns [file, arguments].
  */
-export const sandboxed = (command, args, { root, ro, rw }) => [
+export const sandboxed = (command, args, { root, ro, rw, empty = [] }) => [
   'bash',
   [
     '-o', 'pipefail', '-c', '"$@" </dev/null 2>&1 | cat', 'sandbox',
     'unshare', '-Urnmpif', '--kill-child', 'bash', join(HERE, 'sandbox.sh'), root,
     ...ro.flatMap((path) => ['--ro', path]),
     ...rw.flatMap((path) => ['--rw', path]),
+    ...empty.flatMap((path) => ['--empty', path]),
     '--', command, ...args
   ]
 ];
@@ -377,19 +347,67 @@ export const sandboxed = (command, args, { root, ro, rw }) => [
  * What the sandbox must show of this machine's node and pnpm, wherever they are installed: the program itself or
  * the package it belongs to, never a folder of the user around it. `bin` gets a link to each.
  */
+/** The folder of the package a script belongs to; null when none is found below the home folder's parents. */
+const packageOf = (script) => {
+  let folder = dirname(script);
+  while (folder !== '/' && !existsSync(join(folder, 'package.json'))) folder = dirname(folder);
+  const homes = [homedir(), realpathSync(homedir())];
+  return folder !== '/' && !homes.some((home) => `${home}/`.startsWith(`${folder}/`)) ? folder : null;
+};
+
+/**
+ * The scripts a shell file that starts a tool runs: pnpm's own installer and pnpm/action-setup put pnpm on PATH as
+ * one, naming pnpm.cjs by its full path or beside the shell file ($basedir).
+ */
+const scriptsOfShell = (file) => {
+  const fd = openSync(file, 'r');
+  const bytes = Buffer.alloc(64 << 10);
+  let size;
+  try {
+    size = readSync(fd, bytes, 0, bytes.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const head = bytes.subarray(0, size).toString('utf8');
+  if (!/^#!\S*\/(?:env +)?(?:ba|da)?sh\b/.test(head)) return [];
+  const named = head.match(/(?:\$basedir|\$\{basedir\}|\/)[^"'\s]*\.[cm]?js\b/g) ?? [];
+  // As named: the sandbox must show them where the shell file looks for them.
+  return [...new Set(named.map((name) => resolve(name.replace(/^\$\{?basedir\}?/, dirname(file)))))].filter((script) => existsSync(script));
+};
+
+/** The installed package a script belongs to: a folder in node_modules (or in one of its @scope folders); else null. */
+const installedPackageOf = (script) => {
+  const folder = packageOf(script);
+  const parent = folder && dirname(folder);
+  const installed = parent && (basename(parent) === 'node_modules' || (basename(parent).startsWith('@') && basename(dirname(parent)) === 'node_modules'));
+  return installed ? folder : null;
+};
+
+/**
+ * node and pnpm for the sandbox: a link to each in `bin`, and what of this machine they need shown read only (the
+ * file itself, or the package of a script; for a shell file, also the packages of the scripts it runs).
+ */
 const toolPaths = (bin) => {
   mkdirSync(bin);
   const paths = [];
   for (const tool of ['node', 'pnpm']) {
     const file = realpathSync(execFileSync('sh', ['-c', 'command -v "$0"', tool], { encoding: 'utf8' }).trim());
-    symlinkSync(file, join(bin, tool));
+    const scripts = /\.[cm]?js$/.test(file) ? [] : scriptsOfShell(file);
+    if (scripts.length) {
+      // Started by its own path, so that $basedir is its folder and not this one.
+      writeFileSync(join(bin, tool), `#!/bin/sh\nexec '${file.replaceAll("'", `'\\''`)}' "$@"\n`, { mode: 0o755 });
+    } else symlinkSync(file, join(bin, tool));
     if (file.startsWith('/usr/')) continue;
-    let folder = dirname(file);
-    while (/\.[cm]?js$/.test(file) && folder !== '/' && !existsSync(join(folder, 'package.json'))) folder = dirname(folder);
-    const isPackage = /\.[cm]?js$/.test(file) && `${homedir()}/`.startsWith(`${folder}/`) === false && folder !== '/';
-    paths.push(isPackage ? folder : file);
+    const ofScript = /\.[cm]?js$/.test(file) ? packageOf(file) : null;
+    paths.push(ofScript ?? file);
+    for (const script of scripts) {
+      // pnpm installs a package as a link into its own store: shown where it is named and where it is, both installed.
+      const [named, real] = [installedPackageOf(script), installedPackageOf(realpathSync(script))];
+      if (!named || !real) throw new Error(`${tool} runs ${script}, which is in no installed package: the sandbox is shown no other folder`);
+      paths.push(named, real);
+    }
   }
-  return [bin, ...paths];
+  return [bin, ...new Set(paths)];
 };
 
 /** Runs a step; with `sandbox` ({ root, ro, rw }) it runs in there. */
@@ -409,6 +427,84 @@ const checkBuild = (dir, commit, network) => {
   const compiled = /environment=[A-Za-z0-9_$]+\.(mainnet|devnet|testnet)/.exec(code)?.[1];
   if (compiled !== network) throw new Error(`the ${network} build was compiled for ${compiled ?? 'nothing recognisable'}`);
   if (!code.includes('Minified React error')) throw new Error(`the ${network} build is a development build`);
+};
+
+/** Removes a folder that a package's code wrote in: it may have taken away the rights to its own folders. */
+const removeFolder = (folder) => {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch (error) {
+    if (error.code !== 'EACCES') throw error;
+    spawnSync('chmod', ['-R', 'u+rwX', folder], { stdio: 'ignore' });
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
+
+/**
+ * One site of `commit`, built and tested in the sandbox for a deploy that is no release (deploy.sh, the incident
+ * path): it ran the packages' code in the maintainer's shell, where the deploy key is at hand (eighth audit,
+ * backlog). The source is a fresh clone, so nothing that code writes reaches the working copy; the packages are
+ * the working copy's own, which deploy.sh has just installed and checked, shown read only. The build is looked at
+ * once every process of the sandbox has ended, and only then copied to `out`.
+ */
+const isEarlierBuild = (folder) => {
+  const marker = join(folder, 'version.txt');
+  if (!existsSync(marker) || !lstatSync(marker).isFile() || lstatSync(marker).size > 100) return false;
+  return /^[0-9a-f]{40} (?:devnet|mainnet|testnet)\n$/.test(readFileSync(marker, 'utf8'));
+};
+
+const buildOne = (network, { commit, out }) => {
+  // `out` is removed before the build is copied there: only an earlier build (its version.txt names a commit and
+  // a network), or nothing, is.
+  if (existsSync(out) && readdirSync(out).length && !isEarlierBuild(out)) {
+    throw new Error(`${out} holds no version.txt of a build: it is left as it is (remove it first, or name another --out)`);
+  }
+  if (spawnSync('unshare', ['-Urnmpif', 'true'], { stdio: 'ignore' }).status !== 0) {
+    throw new Error('unshare -Urnmpif does not work here: this machine cannot build apart from your files and keys');
+  }
+  const packages = realpathSync(join(REPO, 'dapp', 'node_modules'));
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-build-')));
+  const cleanUp = () => removeFolder(work);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => {
+    cleanUp();
+    process.exit(130);
+  });
+  try {
+    const own = ['home', 'tmp', 'cache', 'config', 'jest'].map((folder) => join(work, folder));
+    for (const folder of [...own, join(work, 'root')]) mkdirSync(folder);
+    const src = join(work, 'src');
+    const dapp = join(src, 'dapp');
+    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '-q', '--no-hardlinks', '--no-checkout', REPO, src], { stdio: 'inherit' });
+    git(src, ['checkout', '-q', '--detach', commit]);
+    if (git(src, ['rev-parse', 'HEAD']) !== commit) throw new Error(`the fresh clone is not at ${commit}`);
+    symlinkSync(packages, join(dapp, 'node_modules'));
+    // Vite writes its bundled config in the first and reads it back, a test builds the site in the second: empty
+    // folders in there, so the working copy's stay as they are.
+    const empty = ['.vite-temp', '.cache'].map((folder) => join(packages, folder));
+    for (const folder of empty) mkdirSync(folder, { recursive: true });
+    const bin = join(work, 'bin');
+    const tools = [...toolPaths(bin), ...[corepackHome()].filter((path) => existsSync(path))];
+    const env = { ...scrubbedEnv(work), PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` };
+    const sandbox = { root: join(work, 'root'), ro: [...tools, packages, src], rw: [...own, dapp], empty };
+    const run = (title, command, args) => step(title, command, args, { cwd: dapp, env, sandbox });
+    // The steps of package.json's build-<network>, one by one (scripts/release/tests/build_one.test.mjs compares).
+    run(`${network} config`, 'cp', [`./src/config/config.${network}.ts`, './src/config/index.ts']);
+    run(`The tests under the ${network} config`, 'pnpm', ['-s', 'exec', 'jest', '--bail=0', '--silent', `--cacheDirectory=${join(work, 'jest')}`]);
+    run('Types', 'node', ['node_modules/typescript/bin/tsc', '--noEmit']);
+    run(`Build ${network}`, 'node', ['node_modules/vite/bin/vite.js', 'build']);
+    const built = join(dapp, 'build');
+    // A link there would name a file of this machine: hashTree refuses one inside, this one for the folder itself.
+    if (!lstatSync(built).isDirectory()) throw new Error('the build is no folder');
+    hashTree(built);
+    checkBuild(built, commit, network);
+    // What the release would refuse (a file the server would send as a download or answer with 404), by the
+    // commit's own nginx file.
+    describeSite(network, built, readFileSync(join(src, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8'));
+    removeFolder(out);
+    cpSync(built, out, { recursive: true });
+  } finally {
+    cleanUp();
+  }
 };
 
 /** The previous release, checked; null for the first. */
@@ -497,7 +593,7 @@ const build = async (version, options) => {
   const store = execFileSync('pnpm', ['store', 'path'], { cwd: join(repo, 'dapp'), encoding: 'utf8' }).trim();
 
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-release-')));
-  const cleanUp = () => rmSync(work, { recursive: true, force: true });
+  const cleanUp = () => removeFolder(work);
   const interrupted = () => {
     cleanUp();
     process.exit(130);
@@ -668,6 +764,10 @@ const sign = async (dir, options) => {
 
 /** What CI prints: every file of both builds and the sha256 of that list. */
 const list = (folder) => {
+  // What the release would refuse in a build (a file the server would not send as what it is, a page naming a
+  // file the build lacks), CI refuses here first, by the nginx file of the same commit.
+  const nginxText = readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8');
+  for (const network of NETWORK_ORDER) describeSite(network, join(folder, network), nginxText);
   const sites = Object.fromEntries(NETWORK_ORDER.map((network) => [network, hashTree(join(folder, network))]));
   const text = fileList(sites);
   process.stdout.write(text);
@@ -731,13 +831,24 @@ const main = async () => {
     });
   } else if (command === 'sign' && rest[0] && !rest[0].startsWith('--')) {
     await sign(rest[0], { key: option('--key'), repo: option('--repo'), ci: option('--ci') });
+  } else if (command === 'site' && NETWORK_ORDER.includes(rest[0]) && option('--commit') && option('--out')) {
+    buildOne(rest[0], { commit: option('--commit'), out: resolve(option('--out')) });
+  } else if (command === 'facts' && NETWORK_ORDER.includes(rest[0]) && rest.length === 1) {
+    console.log(JSON.stringify(configFacts(readFileSync(join(REPO, 'dapp', 'src', 'config', `config.${rest[0]}.ts`), 'utf8'), rest[0])));
   } else if (command === 'list' && rest[0]) {
     list(rest[0]);
+  } else if (command === 'describe' && NETWORK_ORDER.includes(rest[0]) && rest[1] && rest.length === 2) {
+    // deploy.sh, for a build made in the shell (UNSANDBOXED): what the release would refuse, by this commit's nginx file.
+    describeSite(rest[0], resolve(rest[1]), readFileSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), 'utf8'));
+    say(`${rest[0]}: the server sends every file of ${rest[1]} as what it is; the page names only files of it`);
   } else if (command === 'anchor' && rest[0] && !rest[0].startsWith('--')) {
     anchor(rest[0], option('--network') ?? 'mainnet');
   } else {
     say('node scripts/release/release.mjs build <version> --notes <file> --ci <sha256> [--previous <dir> | --first] [--key <file>] [--out <dir>] [--repo <clone>] [--unsigned [--skip-tests] [--skip-audit]]');
     say('node scripts/release/release.mjs sign <dir> [--ci <sha256>] [--key <file>] [--repo <clone>]');
+    say('node scripts/release/release.mjs site <devnet|mainnet> --commit <sha> --out <dir>   (deploy.sh, a deploy that is no release)');
+    say('node scripts/release/release.mjs facts <devnet|mainnet>   (the contract facts of the config, as JSON)');
+    say('node scripts/release/release.mjs describe <devnet|mainnet> <folder>   (deploy.sh, a build made in the shell)');
     say('node scripts/release/release.mjs list <folder>');
     say('node scripts/release/release.mjs anchor <erd1 wallet> [--network devnet]');
     process.exit(2);

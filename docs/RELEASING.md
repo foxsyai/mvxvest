@@ -43,6 +43,8 @@ It checks:
 - that the page names and runs nothing outside the release;
 - the headers each host sends with each file (security headers and `Cache-Control`) and the redirects to
   each host (`www` and port 80);
+- from release 0.2.4 on, that a page no release holds (`/mvxvest-verifier-no-such-page.html`) is answered
+  with 404, as the release's nginx file answers every page it does not name;
 - the contract on chain, read from the API and from the gateway, which must agree: its code hash is one the
   release lists, its owner is the multisig, its code metadata is `0500` and the blake2b-256 of the code
   itself is its code hash, computed here (Node has no blake2b, so it is built in and tested against
@@ -65,7 +67,8 @@ the check ten times that.
 ### What it does not prove
 
 - **Files outside the list.** It asks for the files the release lists. A file the server holds beyond them
-  is not seen, unless the page names it or it sits under a route of the app.
+  is not seen, unless the page names it or it sits under a route of the app. The server opens no such file as
+  a page: its own file lets only the document and the SVGs the site ships, by name, open as one.
 - **What another visitor got.** The server can answer you one thing and someone else another.
 - **What a browser kept.** A script or a service worker kept from an earlier visit is not on the server.
 - **Every key's picture.** Each key carries its own picture addresses. It reads one key of each
@@ -223,6 +226,7 @@ wins: a release that only a key it does not name signed fails.
 | `release.mjs build` | a key in the clear; no `--ci`; a tag that is missing or not on origin/main; a `package.json` with another version; a commit with no `release-key.pub`; a key that is not in it; a previous release that is not valid, not an ancestor or not older; an output folder inside the repository or not empty; a machine where `unshare -Urnmpif` (the sandbox) does not work; a failed test, audit or check; CI's list differing from its own; `--skip-tests` and `--skip-audit` unless the build is `--unsigned` |
 | `release.mjs sign` | a passphrase not typed on a terminal; a folder whose files are not the manifest's; signatures already there that do not hold; a first signature without `--ci` or with another hash; a key that signed already; a key not in `release-key.pub` at the release's commit |
 | `deploy.sh --release` | a changed byte, a missing or extra file or a link in the folder; a release of another commit; a signature by a key that `release-key.pub` does not hold; a `release.json` changed after signing; changes in `scripts/release/` or `release-key.pub` not committed; testnet |
+| `deploy.sh` without `--release` | a failed test or build; a link in the build; a machine where the sandbox does not work, unless `UNSANDBOXED=<commit>` (its first 7 characters); changes in `scripts/release/`, `scripts/ci/` or `release-key.pub` not committed |
 | `verify.mjs` | an unknown field, a path with `..` or a `release.json` not in its one canonical form |
 
 The tests in `scripts/release/tests/` make each of these happen with tampered sites, chains, manifests and
@@ -274,7 +278,8 @@ next failure opens a new one.
 - **An emergency fix of the site is a release too:** merge, tag, build, deploy and publish as above. The
   build takes a few minutes.
 - **When there is no time for a release,** a plain `./deploy.sh mainnet` still works and says that it is
-  not a signed release. From then on the check fails for mvxvest.io. Say so publicly at once, in a pinned
+  not a signed release. It tests and builds in the release's sandbox, so it needs the same Linux; on another
+  machine `UNSANDBOXED=<commit>` builds in your shell, where the packages' code can read the deploy key. From then on the check fails for mvxvest.io. Say so publicly at once, in a pinned
   issue and on the project's channels: what was shipped, why it is not signed and when the release
   follows. Then make the release.
 - **A rollback is a new release** of the good code, with a higher version: revert on main, then tag,

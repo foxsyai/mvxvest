@@ -1,0 +1,5 @@
+# Packages that may go back to an older version in a lockfile: read by lockfile_versions.py, which says why.
+#
+# One line for each, as the refusal prints it, with a reason after it:
+#   name from to reason
+# A line counts only in the change that adds it. After that it is history: it allows nothing.
