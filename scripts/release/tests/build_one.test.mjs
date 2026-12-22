@@ -10,7 +10,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -212,16 +212,21 @@ describe('one site built for a deploy that is no release', { skip }, () => {
   // pnpm's own installer and pnpm/action-setup (CI) put pnpm on PATH as a shell file that runs its code from a folder
   // beside it: by its full path (as on CI) or by its own folder ($basedir, as pnpm writes these files). The sandbox
   // showed the shell file alone, so pnpm could not start in there (the review of the follow-up, CI of #51).
-  for (const [how, target] of [
+  // pnpm installs a package as a link into its own store (node_modules/pnpm -> .pnpm/pnpm@<version>/node_modules/pnpm),
+  // as on CI: the shell file names the linked path (CI of #51 after the second review).
+  for (const [how, target, linked = false] of [
     ['by its full path', (home) => join(home, 'global', 'v11', 'abc', 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')],
-    ['beside it ($basedir)', () => '$basedir/../global/v11/abc/node_modules/pnpm/bin/pnpm.cjs']
+    ['beside it ($basedir)', () => '$basedir/../global/v11/abc/node_modules/pnpm/bin/pnpm.cjs'],
+    ['by its full path, through the link into its store', (home) => join(home, 'global', 'v11', 'abc', 'node_modules', 'pnpm', 'bin', 'pnpm.cjs'), true]
   ]) {
     it(`builds with a pnpm that is a shell file running its code ${how}`, () => {
       jest('exit 0');
       vite();
       const home = join(work, `pnpm-home-${how.length}`);
-      const code = join(home, 'global', 'v11', 'abc', 'node_modules', 'pnpm');
+      const installed = join(home, 'global', 'v11', 'abc', 'node_modules');
+      const code = linked ? join(installed, '.pnpm', 'pnpm@11.0.0', 'node_modules', 'pnpm') : join(installed, 'pnpm');
       mkdirSync(join(code, 'bin'), { recursive: true });
+      if (linked) symlinkSync(join('.pnpm', 'pnpm@11.0.0', 'node_modules', 'pnpm'), join(installed, 'pnpm'));
       mkdirSync(join(home, 'bin'));
       writeFileSync(join(code, 'package.json'), JSON.stringify({ name: 'pnpm', version: '11.0.0' }));
       // A stand-in that runs `pnpm -s exec <bin> ...`, all the plain build asks of pnpm.
