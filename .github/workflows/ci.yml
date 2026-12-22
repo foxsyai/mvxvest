@@ -136,14 +136,11 @@ jobs:
           sc-meta reproducible-build build --docker-image multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963 \
             --project . --contract mvxvest --no-docker-interactive --no-docker-tty --overwrite
           python3 - <<'PY'
-          import base64, json, re, time, urllib.request
+          import base64, json, subprocess, time, urllib.request
           built = open('output-docker/mvxvest/mvxvest.codehash.txt').read().strip()
-          config = open('dapp/src/config/config.mainnet.ts').read()
-          listed = re.search(r'contractCodeHashes = \[([^\]]*)\]', config).group(1)
-          # A hash commented out inside the array is not listed.
-          listed = re.sub(r'//[^\n]*|/\*.*?\*/', '', listed, flags=re.S)
-          known = re.findall(r'[0-9a-f]{64}', listed)
-          contract = re.search(r"contractAddress =\s*'(erd1[0-9a-z]{58})'", config).group(1)
+          # The facts a release signs: not one left in a comment or a string (eighth audit, open point 9).
+          facts = json.loads(subprocess.check_output(['node', 'scripts/release/release.mjs', 'facts', 'mainnet']))
+          known, contract = facts['codeHashes'], facts['address']
           for attempt in range(3):
               try:
                   with urllib.request.urlopen(f'https://api.multiversx.com/accounts/{contract}?fields=codeHash', timeout=30) as answer:

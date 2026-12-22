@@ -159,16 +159,16 @@ case "$NETWORK" in
   *)       API="https://devnet-api.multiversx.com" ;;
 esac
 CONFIG="src/config/config.$NETWORK.ts"
-CONTRACT="$(tr -d ' \n' < "$CONFIG" | grep -oE "contractAddress='erd1[02-9ac-hj-np-z]{58}'" | cut -d"'" -f2 || true)"
-[ -n "$CONTRACT" ] || { echo "REFUSING: no contract address in $CONFIG."; exit 1; }
+# The facts a release signs, read the same way: not one left in a comment or a
+# string while the site is built with another (eighth audit, open point 9).
+FACTS="$(node "$HERE/../scripts/release/release.mjs" facts "$NETWORK")" ||
+  { echo "REFUSING: could not read the contract and its code hashes from $CONFIG (above)."; exit 1; }
+CONTRACT="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["address"])' "$FACTS")"
 CODE_HASH="$(curl -fsS --max-time 30 --retry 2 "$API/accounts/$CONTRACT?fields=codeHash")" ||
   { echo "REFUSING: could not read the code hash of $CONTRACT from $API."; exit 1; }
-python3 - "$CONFIG" "$CODE_HASH" <<'PY'
-import base64, json, re, sys
-config, answer = open(sys.argv[1]).read(), sys.argv[2]
-listed = re.search(r'contractCodeHashes = \[([^\]]*)\]', config)
-# A hash commented out inside the array is not listed.
-known = re.findall(r'[0-9a-f]{64}', re.sub(r'//[^\n]*|/\*.*?\*/', '', listed.group(1), flags=re.S)) if listed else []
+python3 - "$CONFIG" "$CODE_HASH" "$FACTS" <<'PY'
+import base64, json, sys
+answer, known = sys.argv[2], json.loads(sys.argv[3])['codeHashes']
 try:
     live = base64.b64decode(json.loads(answer)['codeHash'], validate=True).hex()
 except (ValueError, KeyError, TypeError):

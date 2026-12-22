@@ -228,6 +228,12 @@ export const withoutComments = (text) => {
   return out;
 };
 
+/**
+ * The same code with nothing between double quotes or backticks: the config writes its facts in single quotes,
+ * and a string can hold a line that reads like one.
+ */
+const withoutTexts = (code) => code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\]|\\[\s\S])*"|`(?:[^`\\]|\\[\s\S])*`/g, (text) => (text[0] === "'" ? text : text[0] + text[0]));
+
 /** The one match of `pattern` in `code`; a second one is refused. */
 const only = (code, pattern, what, network) => {
   const found = [...code.matchAll(new RegExp(pattern.source, 'g'))];
@@ -238,11 +244,14 @@ const only = (code, pattern, what, network) => {
 /**
  * The contract facts a network's config names, as the site checks them. Read from the code
  * without its comments: a fact left in a comment above the real one was the one signed and
- * checked while the bundle used the other (eighth audit, open point 9). A fact given twice is
- * refused.
+ * checked while the bundle used the other (eighth audit, open point 9). The same for one left
+ * in a string. A fact given twice is refused, and so is a list of exports (`export { ... }`),
+ * which can give a name another value than the one written beside it. deploy.sh and ci.yml ask
+ * for the same facts (`release.mjs facts <network>`).
  */
 export const configFacts = (text, network) => {
-  const code = withoutComments(String(text));
+  const code = withoutTexts(withoutComments(String(text)));
+  if (/\bexport\s*(?:type\s*)?\{/.test(code)) throw new Error(`config.${network}.ts has a list of exports, which this tool does not read: write export const`);
   const address = only(code, /\bcontractAddress\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the contract address', network);
   const listed = only(code, /\bcontractCodeHashes\s*=\s*\[([^\]]*)\]/, 'the code hashes', network);
   const codeHashes = listed ? listed.match(/[0-9a-f]{64}/g) ?? [] : [];
@@ -731,6 +740,8 @@ const main = async () => {
     });
   } else if (command === 'sign' && rest[0] && !rest[0].startsWith('--')) {
     await sign(rest[0], { key: option('--key'), repo: option('--repo'), ci: option('--ci') });
+  } else if (command === 'facts' && NETWORK_ORDER.includes(rest[0]) && rest.length === 1) {
+    console.log(JSON.stringify(configFacts(readFileSync(join(REPO, 'dapp', 'src', 'config', `config.${rest[0]}.ts`), 'utf8'), rest[0])));
   } else if (command === 'list' && rest[0]) {
     list(rest[0]);
   } else if (command === 'anchor' && rest[0] && !rest[0].startsWith('--')) {
