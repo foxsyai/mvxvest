@@ -60,7 +60,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { blake2b256Hex } from './blake2b.js';
@@ -370,7 +370,16 @@ const scriptsOfShell = (file) => {
   const head = bytes.subarray(0, size).toString('utf8');
   if (!/^#!\S*\/(?:env +)?(?:ba|da)?sh\b/.test(head)) return [];
   const named = head.match(/(?:\$basedir|\$\{basedir\}|\/)[^"'\s]*\.[cm]?js\b/g) ?? [];
-  return [...new Set(named.map((name) => resolve(name.replace(/^\$\{?basedir\}?/, dirname(file)))))].filter((script) => existsSync(script));
+  const scripts = named.map((name) => resolve(name.replace(/^\$\{?basedir\}?/, dirname(file)))).filter((script) => existsSync(script));
+  return [...new Set(scripts.map((script) => realpathSync(script)))];
+};
+
+/** The installed package a script belongs to: a folder in node_modules (or in one of its @scope folders); else null. */
+const installedPackageOf = (script) => {
+  const folder = packageOf(script);
+  const parent = folder && dirname(folder);
+  const installed = parent && (basename(parent) === 'node_modules' || (basename(parent).startsWith('@') && basename(dirname(parent)) === 'node_modules'));
+  return installed ? folder : null;
 };
 
 /**
@@ -391,8 +400,8 @@ const toolPaths = (bin) => {
     const ofScript = /\.[cm]?js$/.test(file) ? packageOf(file) : null;
     paths.push(ofScript ?? file);
     for (const script of scripts) {
-      const folder = packageOf(script);
-      if (!folder) throw new Error(`${tool} runs ${script}, of no package this tool can show to the sandbox alone`);
+      const folder = installedPackageOf(script);
+      if (!folder) throw new Error(`${tool} runs ${script}, which is in no installed package: the sandbox is shown no other folder`);
       paths.push(folder);
     }
   }
