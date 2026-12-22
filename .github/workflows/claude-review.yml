@@ -410,15 +410,18 @@ jobs:
       # Who reviews next (the owner's choice of 2026-11-23, as in mvxsafe): when a run reached no model (Fable's weekly
       # limit used up, no credit left, a token expired or revoked), the main token with Claude Opus 5.5 at extra-high
       # effort, then the backup token with Fable, last the backup token with Opus. Only a run's own record that proves
-      # it reached no model starts the next one: a run that reached the model is never followed by another, so no
-      # comment is posted or billed twice. Claude Code's --fallback-model cannot do this: billing and rate limit errors
-      # never trigger its switch. The same check runs after each run but the last; NEXT names the token of the run it
-      # may start.
+      # its model never answered starts the next one: an error, and that model (MODEL) nowhere in what the run used.
+      # Claude Code may make a small call of its own on another model first, so a cost alone proves nothing: on 22 Dec
+      # 2026 that hid two refusals of Fable on #52. A run that reached its model is never followed by another, so no
+      # comment is posted or billed twice; nor is a billed run whose record names no model. Claude Code's
+      # --fallback-model cannot do this: billing and rate limit errors never trigger its switch. The same check runs
+      # after each run but the last; NEXT names the token of the run it may start, MODEL the model of the run before it.
       - name: Did the review reach the model
         id: started
         if: ${{ steps.review.outcome == 'failure' }}
         env:
           NEXT: main
+          MODEL: claude-fable-5-2
           HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
         run: &reached_model |
           retry=false
@@ -427,13 +430,15 @@ jobs:
             echo "the review recorded a verdict: no further run"
           elif [[ "$NEXT" == "backup" && "$HAS_BACKUP" != "true" ]]; then
             echo "no CLAUDE_CODE_OAUTH_TOKEN_BACKUP secret: no further run"
-          elif used=$(jq -rs '[.[] | if type == "array" then .[] else . end
+          elif used=$(jq -rs --arg model "$MODEL" '[.[] | if type == "array" then .[] else . end
                                | select(type == "object" and .type == "result")] | last
                              | if . == null then "unknown"
-                               elif .is_error == true and (.total_cost_usd // 0) == 0
-                                    and ((.modelUsage // {}) | length) == 0 then "none"
+                               elif .is_error != true then "some"
+                               elif (.total_cost_usd // 0) == 0 and ((.modelUsage // {}) | length) == 0 then "none"
+                               elif $model != "" and (.modelUsage | type) == "object"
+                                    and (.modelUsage | keys | all(startswith($model) | not)) then "none"
                                else "some" end' "$record" 2>/dev/null) && [[ "$used" == "none" ]]; then
-            echo "::warning::This run of the review reached no model (its weekly limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $NEXT token."
+            echo "::warning::This run of the review never reached $MODEL (its weekly limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $NEXT token."
             # The next run writes its own record: the check after it must read that one, never this one.
             rm -f "$record"
             retry=true
@@ -468,6 +473,7 @@ jobs:
         if: ${{ steps.review_opus.outcome == 'failure' }}
         env:
           NEXT: backup
+          MODEL: claude-opus-5-5
           HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
         run: *reached_model
 
@@ -488,6 +494,7 @@ jobs:
         if: ${{ steps.review_backup.outcome == 'failure' }}
         env:
           NEXT: backup
+          MODEL: claude-fable-5-2
           HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
         run: *reached_model
 
