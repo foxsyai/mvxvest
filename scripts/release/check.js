@@ -16,6 +16,7 @@ import {
   NETWORKS,
   REPOSITORY,
   checkSignatures,
+  compareVersions,
   hashTree,
   isManifestError,
   keyFingerprint,
@@ -44,9 +45,10 @@ const NAMES_TOLD = 20;
  * a page added at any depth under a route shows here.
  */
 export const ROUTES = ['/', '/vesting/1', '/create', '/mine', '/created', '/guide', '/v', '/t', '/a', '/k'];
-// A page no release holds: the nginx file answers it with 404, where the one before it sent the app. The address
-// says what it is to whoever reads the server's log.
+// A page no release holds: the nginx file of 0.2.4 and later releases answers it with 404, where the one before it
+// sent the app. The address says what it is to whoever reads the server's log.
 export const NOT_A_PAGE = '/mvxvest-verifier-no-such-page.html';
+export const NOT_A_PAGE_SINCE = '0.2.4';
 /** The note the owners' multisig sends to anchor the release keys (docs/RELEASING.md). */
 export const ANCHOR_NOTE = 'mvxvest-release-keys';
 
@@ -371,18 +373,20 @@ export const checkSite = async (report, { manifest, network, base, fetcher, paus
     }
   }
 
-  // The release is put on the server with its nginx file by hand: whether that file runs, by a page it does not name.
-  await pause();
-  {
+  // The release is put on the server with its nginx file by hand. From 0.2.4 on that file answers a page it does not
+  // name with 404: whether the server does, by a page no release holds. Its status decides; the body is only drained.
+  if (compareVersions(manifest.version, NOT_A_PAGE_SINCE) >= 0) {
+    await pause();
     let response;
     try {
       response = await ask(fetcher, `${base}${NOT_A_PAGE}`);
-      await bodyOf(response, SPARE_BYTES);
-      if (response.status === 404) report.ok('not-found', `${network}: ${NOT_A_PAGE}, which is no file of the release, is answered with 404`);
-      else report.differ('not-found', `${network} ${NOT_A_PAGE}, which is no file of the release, answers ${response.status}, not 404: the server does not run the nginx file of the release`);
     } catch (error) {
-      if (isDifferent(error, response)) report.differ('not-found', `${network} ${NOT_A_PAGE} answers ${response.status}: ${error.message}, not 404: the server does not run the nginx file of the release`);
-      else report.cannot('not-found', `${network} ${NOT_A_PAGE} could not be read: ${error?.message ?? error}`);
+      report.cannot('not-found', `${network} ${NOT_A_PAGE} could not be read: ${error?.message ?? error}`);
+    }
+    if (response) {
+      await bodyOf(response, SPARE_BYTES).catch(() => {});
+      if (response.status === 404) report.ok('not-found', `${network}: ${NOT_A_PAGE}, which is no file of the release, is answered with 404`);
+      else report.differ('not-found', `${network} ${NOT_A_PAGE}, which is no file of the release, answers ${response.status}, not 404 as the release's nginx file answers it`);
     }
   }
 

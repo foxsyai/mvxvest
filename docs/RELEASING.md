@@ -43,8 +43,8 @@ It checks:
 - that the page names and runs nothing outside the release;
 - the headers each host sends with each file (security headers and `Cache-Control`) and the redirects to
   each host (`www` and port 80);
-- that a page no release holds (`/mvxvest-verifier-no-such-page.html`) is answered with 404, as the
-  release's nginx file answers every page it does not name: the server runs that file;
+- from release 0.2.4 on, that a page no release holds (`/mvxvest-verifier-no-such-page.html`) is answered
+  with 404, as the release's nginx file answers every page it does not name;
 - the contract on chain, read from the API and from the gateway, which must agree: its code hash is one the
   release lists, its owner is the multisig, its code metadata is `0500` and the blake2b-256 of the code
   itself is its code hash, computed here (Node has no blake2b, so it is built in and tested against
