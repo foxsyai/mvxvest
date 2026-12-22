@@ -44,17 +44,20 @@ The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
   - a bare `*` or `**` as the Grep glob in the review gate: no change, since a Grep with no glob recurses the same way and `.git` stays out through Claude Code's own exclusions and its deny of `.git`;
   - the inline comment tool's arguments: no change, since the pinned action (v1.0.248) takes the repository and the pull request from the job, never from them. Check again when its pin moves;
   - the nginx file's CI test, `nginx.js` and `configFacts`: fixed. The CI test reads the file without its comments and each location to its own closing brace, `nginx.js` refuses any directive it does not read and `configFacts` reads the code without its comments and refuses a fact given twice.
-- **The plain `./deploy.sh mainnet`**, the incident path of [RELEASING.md](RELEASING.md#incidents): it still installs, tests and builds in the maintainer's shell, where the deploy key is loaded. Next: build it in the release's sandbox, as `release.mjs build` does.
-- **The nonce sdk-dapp sets inside the signing call:** `send()` compares the answer's nonce with the one sdk-dapp set on the same objects, a move earlier audits allow (SNP-02). Telling it from a wallet's own move needs the nonce sdk-dapp reads inside the call: look again with the sdk-dapp 5.8 upgrade. With it, post a copy of the answer taken when the wallet returns, not the objects the wallet still holds.
-- **Smaller points left:**
-  - the notice of refused payouts caches each page on its own, so a read that takes page 1 fresh and page 2 from the cache can miss one that moved between them (25 failures of the wallet's own and a new one within two minutes);
-  - the payout check's answer is held back as too old when the minute's timer or the reader's return fires, not by its age when Sign is pressed;
-  - the owners' tool checks earlier payouts for one kind of action only, and `again` and `unread` are the signer's word; `sign` only warns when earlier payouts cannot be read, as older tests require;
-  - the list of more tokens shows bare identifiers without "unverified", and the Token page is not read again while open;
-  - a page at a new address, such as `/create/index.html`, is not seen by `verify.mjs` (it no longer answers for `/create`);
-  - the lockfile gate cannot tell an older, vulnerable version of the same package, and new pnpm settings must be added to its list;
-  - the release sandbox needs a Linux that lets an ordinary user create namespaces; its test can leave a folder behind when interrupted;
-  - a hanging `uses:` step (checkout, setup-node) can still end the daily watch without an issue; the real nginx test depends on Docker Hub for its pinned image.
+- ~~**The plain `./deploy.sh`**, the incident path of [RELEASING.md](RELEASING.md#incidents)~~ Done on 22 Dec 2026: it tests and builds in the release's sandbox, on a fresh clone of the commit, so the packages' code no longer runs where the deploy key is.
+- ~~**What the wallet holds while it signs**~~ Done on 22 Dec 2026: `send()` notes the nonce when sdk-dapp sets it, before the wallet has the transaction, and checks and posts copies of the answer taken when the wallet returns.
+- ~~**The smaller points**~~ Done on 22 Dec 2026:
+  - a later page of refused payouts is never older than the one before it;
+  - Sign looks at the age of the payout check when it is pressed;
+  - the owners' tool finds a payout pending as a transfer-execute too, and says of an action it cannot decode that it is unread;
+  - a token chosen from the list of more tokens is said to be unverified, and the Token page is read again while open (past 500 vestings, its deficit and its issuer's powers only);
+  - the server opens as a page only the document and the SVGs the site ships, by name: a page added at a new address is not found;
+  - `configFacts` reads the config as the plain list it is and refuses what it does not know (a decoy in a string or in a function's scope passed), `deploy.sh` and CI read the same facts, and `nginx.js` refuses a location that answers with anything but the site's files, and a file type it does not know;
+  - an action that hangs (`uses:`) fails the daily checks by itself, the nginx image has a second source, and the sandbox's test cleans up when interrupted.
+- **What stays, and why:**
+  - `again` and `unread` in the owners' tool are the signer's word, and `sign` only warns when earlier payouts cannot be read (`propose` and `perform` refuse): a signature alone sends nothing;
+  - new pnpm settings must be added to the lockfile gate's list by hand: until then it refuses them;
+  - the sandbox needs a Linux that lets an ordinary user create namespaces. Elsewhere a release cannot be built and a plain deploy needs `UNSANDBOXED=1`.
 
 ## From the sixth audit
 
