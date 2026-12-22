@@ -445,10 +445,17 @@ const removeFolder = (folder) => {
  * the working copy's own, which deploy.sh has just installed and checked, shown read only. The build is looked at
  * once every process of the sandbox has ended, and only then copied to `out`.
  */
+const isEarlierBuild = (folder) => {
+  const marker = join(folder, 'version.txt');
+  if (!existsSync(marker) || !lstatSync(marker).isFile() || lstatSync(marker).size > 100) return false;
+  return /^[0-9a-f]{40} (?:devnet|mainnet|testnet)\n$/.test(readFileSync(marker, 'utf8'));
+};
+
 const buildOne = (network, { commit, out }) => {
-  // `out` is removed before the build is copied there: only an earlier build, or nothing, is.
-  if (existsSync(out) && readdirSync(out).length && !existsSync(join(out, 'version.txt'))) {
-    throw new Error(`${out} holds no version.txt: it is no earlier build, so it is left as it is (remove it first, or name another --out)`);
+  // `out` is removed before the build is copied there: only an earlier build (its version.txt names a commit and
+  // a network), or nothing, is.
+  if (existsSync(out) && readdirSync(out).length && !isEarlierBuild(out)) {
+    throw new Error(`${out} holds no version.txt of a build: it is left as it is (remove it first, or name another --out)`);
   }
   if (spawnSync('unshare', ['-Urnmpif', 'true'], { stdio: 'ignore' }).status !== 0) {
     throw new Error('unshare -Urnmpif does not work here: this machine cannot build apart from your files and keys');
