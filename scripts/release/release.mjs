@@ -351,7 +351,8 @@ export const sandboxed = (command, args, { root, ro, rw, empty = [] }) => [
 const packageOf = (script) => {
   let folder = dirname(script);
   while (folder !== '/' && !existsSync(join(folder, 'package.json'))) folder = dirname(folder);
-  return folder !== '/' && !`${homedir()}/`.startsWith(`${folder}/`) ? folder : null;
+  const homes = [homedir(), realpathSync(homedir())];
+  return folder !== '/' && !homes.some((home) => `${home}/`.startsWith(`${folder}/`)) ? folder : null;
 };
 
 /**
@@ -370,8 +371,8 @@ const scriptsOfShell = (file) => {
   const head = bytes.subarray(0, size).toString('utf8');
   if (!/^#!\S*\/(?:env +)?(?:ba|da)?sh\b/.test(head)) return [];
   const named = head.match(/(?:\$basedir|\$\{basedir\}|\/)[^"'\s]*\.[cm]?js\b/g) ?? [];
-  const scripts = named.map((name) => resolve(name.replace(/^\$\{?basedir\}?/, dirname(file)))).filter((script) => existsSync(script));
-  return [...new Set(scripts.map((script) => realpathSync(script)))];
+  // As named: the sandbox must show them where the shell file looks for them.
+  return [...new Set(named.map((name) => resolve(name.replace(/^\$\{?basedir\}?/, dirname(file)))))].filter((script) => existsSync(script));
 };
 
 /** The installed package a script belongs to: a folder in node_modules (or in one of its @scope folders); else null. */
@@ -400,9 +401,10 @@ const toolPaths = (bin) => {
     const ofScript = /\.[cm]?js$/.test(file) ? packageOf(file) : null;
     paths.push(ofScript ?? file);
     for (const script of scripts) {
-      const folder = installedPackageOf(script);
-      if (!folder) throw new Error(`${tool} runs ${script}, which is in no installed package: the sandbox is shown no other folder`);
-      paths.push(folder);
+      // pnpm installs a package as a link into its own store: shown where it is named and where it is, both installed.
+      const [named, real] = [installedPackageOf(script), installedPackageOf(realpathSync(script))];
+      if (!named || !real) throw new Error(`${tool} runs ${script}, which is in no installed package: the sandbox is shown no other folder`);
+      paths.push(named, real);
     }
   }
   return [bin, ...new Set(paths)];
