@@ -91,6 +91,7 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     writeFileSync(join(planted, 'key.pem'), 'a stand-in key\n');
     mkdirSync(join(repo, 'dapp', 'src', 'config'), { recursive: true });
     cpSync(join(REPO, 'scripts', 'release'), join(repo, 'scripts', 'release'), { recursive: true });
+    cpSync(join(REPO, 'scripts', 'server', 'nginx-mvxvest.io.conf'), join(repo, 'scripts', 'server', 'nginx-mvxvest.io.conf'));
     writeFileSync(join(repo, 'dapp', 'package.json'), JSON.stringify({ name: 'standin', private: true }));
     writeFileSync(join(repo, 'dapp', 'src', 'config', 'config.devnet.ts'), 'export const environment = EnvironmentsEnum.devnet;\n');
     writeFileSync(join(repo, '.gitignore'), 'node_modules\nbuild\n');
@@ -145,10 +146,12 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     }
   });
 
-  for (const [what, link] of [
+  for (const [what, link, said = /REFUSING/] of [
     ['a link in the build', `fs.symlinkSync(${JSON.stringify('/etc/passwd')}, 'build/more.txt');`],
     ['a build folder that is a link', "fs.renameSync('build', 'other'); fs.symlinkSync('other', 'build');"],
-    ['a build of another network', "fs.writeFileSync('build/version.txt', commit + ' mainnet\\n');"]
+    ['a build of another network', "fs.writeFileSync('build/version.txt', commit + ' mainnet\\n');"],
+    // The commit's nginx file names no type for it: a download on the live site (the review of the follow-up).
+    ['a file the server would send as a download', "fs.writeFileSync('build/assets/worker-a.mjs', 'x');", /REFUSING.*assets\/worker-a\.mjs.*as a download/]
   ]) {
     it(`refuses ${what}, and the earlier build stays`, () => {
       jest('exit 0');
@@ -158,7 +161,7 @@ describe('one site built for a deploy that is no release', { skip }, () => {
       writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
       const run = site();
       assert.equal(run.code, 1, run.all);
-      assert.match(run.all, /REFUSING/);
+      assert.match(run.all, said);
       assert.deepEqual(readdirSync(out()), ['old.txt']);
     });
   }
