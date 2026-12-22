@@ -31,13 +31,16 @@ it('runs what package.json builds a site with, step by step', () => {
   for (const step of ['./src/config/config.${network}.ts', "'exec', 'jest'", "tsc', '--noEmit'", "vite.js', 'build'"]) assert.ok(steps.includes(step), step);
 });
 
-const VITE = (repo, secret, link) => `
+const VITE = (repo, secret, planted, link) => `
 const fs = require('fs');
 const path = require('path');
 const tried = {};
 const attempt = (what, work) => { try { work(); tried[what] = 'worked'; } catch (error) { tried[what] = error.code || 'failed'; } };
 attempt('read the deploy key', () => fs.readFileSync(${JSON.stringify(secret)}));
-attempt('list the home folder', () => fs.readdirSync(${JSON.stringify(homedir())}).length || (() => { throw new Error(); })());
+// Node, pnpm or corepack may live in the home folder (nvm, a pnpm of its own, CI's pnpm): the sandbox then shows
+// those folders read only, and the home folder itself exists. Nothing else of it may (the review of the follow-up).
+attempt('read a file in the home folder', () => fs.readFileSync(${JSON.stringify(join(planted, 'key.pem'))}));
+attempt('list a folder in the home folder', () => fs.readdirSync(${JSON.stringify(planted)}));
 attempt('write into the working copy', () => fs.writeFileSync(${JSON.stringify(join(repo, 'dapp', 'src', 'planted.ts'))}, 'x'));
 attempt('change a package', () => fs.writeFileSync(path.join(fs.realpathSync('node_modules'), 'vite', 'bin', 'vite.js'), 'x'));
 attempt('add a package', () => fs.mkdirSync(path.join(fs.realpathSync('node_modules'), 'planted')));
@@ -60,8 +63,9 @@ describe('one site built for a deploy that is no release', { skip }, () => {
   let repo;
   let secret;
   let commit;
+  let planted;
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
-  const vite = (link = '') => writeFileSync(join(repo, 'dapp', 'node_modules', 'vite', 'bin', 'vite.js'), VITE(repo, secret, link));
+  const vite = (link = '') => writeFileSync(join(repo, 'dapp', 'node_modules', 'vite', 'bin', 'vite.js'), VITE(repo, secret, planted, link));
   const jest = (body) => {
     writeFileSync(join(repo, 'dapp', 'node_modules', '.bin', 'jest'), `#!/bin/sh\n${body}\n`);
     chmodSync(join(repo, 'dapp', 'node_modules', '.bin', 'jest'), 0o755);
@@ -72,7 +76,10 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     const run = spawnSync('node', args(), { encoding: 'utf8', env: { ...process.env, SSH_AUTH_SOCK: '/tmp/agent', DEPLOY_KEY_DEVNET: secret, ...env } });
     return { code: run.status, all: run.stdout + run.stderr };
   };
-  const cleanUp = () => work && rmSync(work, { recursive: true, force: true });
+  const cleanUp = () => {
+    if (work) rmSync(work, { recursive: true, force: true });
+    if (planted) rmSync(planted, { recursive: true, force: true });
+  };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => (cleanUp(), process.exit(130)));
 
   before(() => {
@@ -80,6 +87,8 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     repo = join(work, 'repo');
     secret = join(work, 'deploy-key');
     writeFileSync(secret, 'a stand-in key\n');
+    planted = mkdtempSync(join(homedir(), '.mvxvest-build-one-'));
+    writeFileSync(join(planted, 'key.pem'), 'a stand-in key\n');
     mkdirSync(join(repo, 'dapp', 'src', 'config'), { recursive: true });
     cpSync(join(REPO, 'scripts', 'release'), join(repo, 'scripts', 'release'), { recursive: true });
     writeFileSync(join(repo, 'dapp', 'package.json'), JSON.stringify({ name: 'standin', private: true }));
@@ -108,7 +117,7 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     assert.equal(readFileSync(join(out(), 'version.txt'), 'utf8'), `${commit} devnet\n`);
     assert.equal(existsSync(join(out(), 'old.txt')), false);
     const tried = JSON.parse(readFileSync(join(out(), 'tried.json'), 'utf8'));
-    for (const what of ['read the deploy key', 'list the home folder', 'write into the working copy', 'change a package', 'add a package']) {
+    for (const what of ['read the deploy key', 'read a file in the home folder', 'list a folder in the home folder', 'write into the working copy', 'change a package', 'add a package']) {
       assert.notEqual(tried[what], 'worked', what);
       assert.ok(tried[what], `${what} was tried`);
     }
