@@ -535,15 +535,23 @@ const noncesSet = (transactions: Transaction[]) => {
   });
   return {
     nonces,
+    // An object the wallet froze, or whose nonce it locked, keeps what it has:
+    // none of them is read again, and a throw here would hide the wallet's
+    // answer and keep sdk-dapp's stored nonce where that answer moved it (the
+    // review of the follow-up).
     done: () =>
-      nonces().forEach((value, index) =>
-        Object.defineProperty(transactions[index], 'nonce', {
-          configurable: true,
-          enumerable: true,
-          writable: true,
-          value
-        })
-      )
+      nonces().forEach((value, index) => {
+        try {
+          Object.defineProperty(transactions[index], 'nonce', {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value
+          });
+        } catch {
+          // left as the wallet left it
+        }
+      })
   };
 };
 
