@@ -40,6 +40,46 @@ describe('a decoy in a string is no fact', () => {
     });
   }
 
+  // The review of this repair: patterns over the text are not how the bundle reads it.
+  const LINE = `contractAddress = '${FACTS.address}'`;
+  for (const [what, decoy] of [
+    ['a function of the file', `const unused = () => { const ${LINE}; return contractAddress; };`],
+    ['a default of a parameter', `const unused = (${LINE}) => contractAddress;`],
+    ['a regular expression', `const unused = /${LINE}/;`],
+    ['a block', `{ const ${LINE}; }`],
+    ['a field of an object', `const unused = { of: { ${LINE.replace(' =', ':')} } };`],
+  ]) {
+    it(`nor one in ${what}`, () => {
+      let read;
+      try {
+        read = configFacts(withDecoy(decoy), 'mainnet').address;
+      } catch {
+        return; // refused
+      }
+      assert.equal(read, ELSEWHERE);
+    });
+  }
+  it('a comment that is none hides nothing: the regular expressions around it are refused', () => {
+    const text = REAL.replace(/export const contractAddress\s*=\s*'erd1[a-z0-9]+';/, (real) => `const a = /[/*]/;\nexport const contractAddress = '${ELSEWHERE}';\nconst b = /[*/]/;\n// ${real.replace(/\s+/g, ' ')}\n`);
+    assert.notEqual(text, REAL);
+    assert.throws(() => configFacts(text, 'mainnet'), /not support/);
+  });
+  for (const [what, change] of [
+    ['a name written with an escape', (text) => text.replace('export const contractAddress', 'export const contract\\u0041ddress')],
+    ['an address put together', (text) => text.replace(/(contractAddress =\s*'erd1)/, "$1' + '")],
+    ['an address that is another name', (text) => text.replace(/contractAddress =\s*'erd1[a-z0-9]+'/, 'contractAddress = siteHost')],
+    ['a hash list with another list spread in', (text) => text.replace('contractCodeHashes = [', 'contractCodeHashes = [...ownerSigners, ')],
+    ['a fact kept from the exports', (text) => text.replace('export const contractAddress', 'const contractAddress')],
+    ['a collection given twice', (text) => text.replace("claim: 'VESTKEY-f56bea',", "claim: 'VESTKEY-f56bea', claim: 'FAKEKEY-111111',")],
+    ['a fact that can be changed later', (text) => text.replace('export const contractAddress', 'export let contractAddress')],
+  ]) {
+    it(`refuses ${what}`, () => {
+      const text = change(REAL);
+      assert.notEqual(text, REAL);
+      assert.throws(() => configFacts(text, 'mainnet'));
+    });
+  }
+
   it('nor is a name the file exports from another one', () => {
     const text = `${REAL.replace('export const contractAddress', 'const contractAddress')}\nconst other = '${ELSEWHERE}';\nexport { other as contractAddress };\n`;
     assert.throws(() => configFacts(text, 'mainnet'), /export/);

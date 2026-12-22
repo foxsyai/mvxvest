@@ -94,7 +94,24 @@ const KNOWN = {
 };
 // The certificate tool's TLS settings: no header, no path.
 const INCLUDES = ['/etc/letsencrypt/options-ssl-nginx.conf'];
+// What each kind of file is sent as. A file sent as a page or as an SVG can run scripts on the site's address,
+// so another pair here is refused, and a file of no type is a download.
+const TYPES = {
+  html: 'text/html', css: 'text/css', js: 'application/javascript', json: 'application/json', webmanifest: 'application/manifest+json',
+  pdf: 'application/pdf', txt: 'text/plain', woff: 'font/woff', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg',
+  jpeg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', svg: 'image/svg+xml'
+};
+const DEFAULT_TYPE = 'application/octet-stream';
+const typesAreKnown = (list) => {
+  for (const { name, args, block } of one(list, 'types')?.block ?? []) {
+    const odd = block || !args.length ? name : args.find((extension) => !Object.hasOwn(TYPES, extension) || TYPES[extension] !== name);
+    if (odd !== undefined) throw new Error(`the nginx file sends ${odd} as ${name}, which this tool does not know: not supported`);
+  }
+  const fallback = one(list, 'default_type')?.args.join(' ');
+  if (fallback !== undefined && fallback !== DEFAULT_TYPE) throw new Error(`the nginx file has default_type ${fallback}: not supported`);
+};
 const onlyKnown = (list, where) => {
+  typesAreKnown(list);
   for (const d of list) {
     if (!KNOWN[where].includes(d.name)) throw new Error(`the nginx file has ${d.name} in a ${where === 'file' ? 'top level' : where} block, which this tool does not read: not supported`);
     if (d.name === 'include' && (d.args.length !== 1 || !INCLUDES.includes(d.args[0]))) {
@@ -132,6 +149,7 @@ const serversOf = (tree) => {
       names: one(list, 'server_name')?.args ?? [],
       https,
       root: one(list, 'root')?.args[0] ?? null,
+      typed: Boolean(one(list, 'types')?.block && one(list, 'default_type')),
       headers,
       ret: one(list, 'return')?.args ?? null,
       locations
@@ -175,6 +193,7 @@ export const hostRules = (text, host) => {
   if (fallback !== '/index.html') throw new Error(`the nginx file does not answer routes of ${host} with /index.html`);
   // Known directives, for the hosts that only redirect: in a site they would answer some addresses with something
   // that is no file of it, and nothing here would say so; a 404 is no such answer (eighth audit, open point 8).
+  if (!server.typed) throw new Error(`the nginx file gives ${host} no types and default_type of its own, so an added file could open as a page: not supported`);
   if (server.ret) throw new Error(`the nginx file answers ${host} with a return beside its folder: not supported`);
   for (const { modifier, pattern, block } of server.locations) {
     const files = one(block, 'try_files')?.args.join(' ');

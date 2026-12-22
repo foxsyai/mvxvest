@@ -81,6 +81,7 @@ import {
   signatureLine
 } from './manifest.js';
 import { hostRules } from './nginx.js';
+import { configFacts } from './config.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
@@ -198,72 +199,9 @@ const keysAt = (repo, commit) => {
 
 // --- what the commit's own files say ---------------------------------------------------------
 
-/**
- * The text of a TypeScript file without its comments. Strings stay whole, with what they hold
- * (`'https://...'`, `"/*"`); a comment becomes one space, a line comment keeps its line end.
- */
-export const withoutComments = (text) => {
-  let out = '';
-  for (let i = 0; i < text.length; ) {
-    const c = text[i];
-    if (c === "'" || c === '"' || c === '`') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
-    } else if (text.startsWith('//', i)) {
-      const end = text.indexOf('\n', i);
-      out += ' ';
-      i = end < 0 ? text.length : end;
-    } else if (text.startsWith('/*', i)) {
-      const end = text.indexOf('*/', i + 2);
-      if (end < 0) throw new Error('a comment in the config never ends');
-      out += ' ';
-      i = end + 2;
-    } else {
-      out += c;
-      i += 1;
-    }
-  }
-  return out;
-};
-
-/**
- * The same code with nothing between double quotes or backticks: the config writes its facts in single quotes,
- * and a string can hold a line that reads like one.
- */
-const withoutTexts = (code) => code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\]|\\[\s\S])*"|`(?:[^`\\]|\\[\s\S])*`/g, (text) => (text[0] === "'" ? text : text[0] + text[0]));
-
-/** The one match of `pattern` in `code`; a second one is refused. */
-const only = (code, pattern, what, network) => {
-  const found = [...code.matchAll(new RegExp(pattern.source, 'g'))];
-  if (found.length > 1) throw new Error(`config.${network}.ts gives ${what} twice`);
-  return found[0]?.[1];
-};
-
-/**
- * The contract facts a network's config names, as the site checks them. Read from the code
- * without its comments: a fact left in a comment above the real one was the one signed and
- * checked while the bundle used the other (eighth audit, open point 9). The same for one left
- * in a string. A fact given twice is refused, and so is a list of exports (`export { ... }`),
- * which can give a name another value than the one written beside it. deploy.sh and ci.yml ask
- * for the same facts (`release.mjs facts <network>`).
- */
-export const configFacts = (text, network) => {
-  const code = withoutTexts(withoutComments(String(text)));
-  if (/\bexport\s*(?:type\s*)?\{/.test(code)) throw new Error(`config.${network}.ts has a list of exports, which this tool does not read: write export const`);
-  const address = only(code, /\bcontractAddress\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the contract address', network);
-  const listed = only(code, /\bcontractCodeHashes\s*=\s*\[([^\]]*)\]/, 'the code hashes', network);
-  const codeHashes = listed ? listed.match(/[0-9a-f]{64}/g) ?? [] : [];
-  const collections = only(code, /\bkeyCollections\s*=\s*\{([^}]*)\}/, 'the key collections', network) ?? '';
-  const claim = only(collections, /\bclaim:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/, 'the claim key collection', network);
-  const cancel = only(collections, /\bcancel:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/, 'the cancel key collection', network);
-  const owner = only(code, /\bownerMultisig(?:\s*:\s*string)?\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the owner', network);
-  if (!address || !codeHashes.length || !claim || !cancel || !owner) {
-    throw new Error(`config.${network}.ts does not name the contract, its code hashes, both key collections and the owner`);
-  }
-  return { address, codeHashes, collections: { claim, cancel }, owner };
-};
+// The contract facts a network's config names (config.js); deploy.sh and ci.yml ask for the same ones with
+// `release.mjs facts <network>`.
+export { configFacts };
 
 /** The builder image CI's reproducible build uses, by its digest. */
 export const builderImageOf = (ciYml) => {
