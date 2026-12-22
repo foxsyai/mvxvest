@@ -198,16 +198,58 @@ const keysAt = (repo, commit) => {
 
 // --- what the commit's own files say ---------------------------------------------------------
 
-/** The contract facts a network's config names, as the site checks them. */
+/**
+ * The text of a TypeScript file without its comments. Strings stay whole, with what they hold
+ * (`'https://...'`, `"/*"`); a comment becomes one space, a line comment keeps its line end.
+ */
+export const withoutComments = (text) => {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (text.startsWith('//', i)) {
+      const end = text.indexOf('\n', i);
+      out += ' ';
+      i = end < 0 ? text.length : end;
+    } else if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) throw new Error('a comment in the config never ends');
+      out += ' ';
+      i = end + 2;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+};
+
+/** The one match of `pattern` in `code`; a second one is refused. */
+const only = (code, pattern, what, network) => {
+  const found = [...code.matchAll(new RegExp(pattern.source, 'g'))];
+  if (found.length > 1) throw new Error(`config.${network}.ts gives ${what} twice`);
+  return found[0]?.[1];
+};
+
+/**
+ * The contract facts a network's config names, as the site checks them. Read from the code
+ * without its comments: a fact left in a comment above the real one was the one signed and
+ * checked while the bundle used the other (eighth audit, open point 9). A fact given twice is
+ * refused.
+ */
 export const configFacts = (text, network) => {
-  const address = /contractAddress\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/.exec(text)?.[1];
-  const listed = /contractCodeHashes\s*=\s*\[([^\]]*)\]/.exec(text)?.[1];
-  // A hash commented out inside the array is not listed (as deploy.sh reads it).
-  const codeHashes = listed ? listed.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').match(/[0-9a-f]{64}/g) ?? [] : [];
-  const collections = /keyCollections\s*=\s*\{([^}]*)\}/.exec(text)?.[1] ?? '';
-  const claim = /claim:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/.exec(collections)?.[1];
-  const cancel = /cancel:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/.exec(collections)?.[1];
-  const owner = /ownerMultisig(?:\s*:\s*string)?\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/.exec(text)?.[1];
+  const code = withoutComments(String(text));
+  const address = only(code, /\bcontractAddress\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the contract address', network);
+  const listed = only(code, /\bcontractCodeHashes\s*=\s*\[([^\]]*)\]/, 'the code hashes', network);
+  const codeHashes = listed ? listed.match(/[0-9a-f]{64}/g) ?? [] : [];
+  const collections = only(code, /\bkeyCollections\s*=\s*\{([^}]*)\}/, 'the key collections', network) ?? '';
+  const claim = only(collections, /\bclaim:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/, 'the claim key collection', network);
+  const cancel = only(collections, /\bcancel:\s*'([A-Z0-9]{3,10}-[0-9a-f]{6})'/, 'the cancel key collection', network);
+  const owner = only(code, /\bownerMultisig(?:\s*:\s*string)?\s*=\s*'(erd1[02-9ac-hj-np-z]{58})'/, 'the owner', network);
   if (!address || !codeHashes.length || !claim || !cancel || !owner) {
     throw new Error(`config.${network}.ts does not name the contract, its code hashes, both key collections and the owner`);
   }
