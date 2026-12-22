@@ -280,7 +280,102 @@ class AllowList(Case):
                 self.refused(ALLOWED.rsplit("/", 1)[1])
 
 
+def used(uses, direct=None):
+    """A lockfile that holds x 1.1.4 and 2.0.0 whatever `uses` says: {package and version: the x it depends on}."""
+    names = sorted({re.sub(r"\(.*", "", key) for key in uses})
+    text = lock(entry("x@1.1.4"), entry("x@2.0.0"), *map(entry, names))
+    for key, version in uses.items():
+        text += f"\n  {key}:\n    dependencies:\n      other: 3.0.0\n      x: {version}\n    transitivePeerDependencies:\n      - supports-color\n"
+    if direct:
+        text = text.replace("  .: {}\n", f"  .:\n    dependencies:\n      x:\n        specifier: '>=1'\n        version: {direct}\n")
+    return text
+
+
+class WhoDependsOnIt(Case):
+    """The review of the first form: 1.1.4 is in the base for another package, so nothing older came in."""
+    BACK = "x 2.0.0 1.1.4"
+
+    def test_a_package_moved_to_an_older_version_that_the_base_has_too_is_refused(self):
+        self.change(used({"a@1.0.0": "2.0.0", "b@1.0.0": "1.1.4"}), used({"a@1.0.0": "1.1.4", "b@1.0.0": "1.1.4"}))
+        self.refused(self.BACK, "a")
+
+    def test_also_when_that_removes_the_newer_one(self):
+        gone = used({"a@1.0.0": "1.1.4", "b@1.0.0": "1.1.4"}).replace(entry("x@2.0.0"), "")
+        self.assertNotIn("2.0.0", gone)
+        self.change(used({"a@1.0.0": "2.0.0", "b@1.0.0": "1.1.4"}), gone)
+        self.refused(self.BACK)
+
+    def test_also_when_the_package_itself_goes_up(self):
+        self.change(used({"a@1.0.0": "2.0.0", "b@1.0.0": "1.1.4"}), used({"a@1.0.1": "1.1.4", "b@1.0.0": "1.1.4"}))
+        self.refused(self.BACK)
+
+    def test_one_of_two_versions_or_of_two_sets_of_peers_is_refused_too(self):
+        for kept, moved in [("a@1.0.0", "a@2.0.0"), ("a@1.0.0(p@1.0.0)", "a@1.0.0(p@2.0.0)")]:
+            with self.subTest(moved=moved):
+                self.change(used({kept: "1.1.4", moved: "2.0.0"}), used({kept: "1.1.4", moved: "1.1.4"}))
+                self.refused(self.BACK)
+
+    def test_also_when_its_peers_change_in_the_same_go(self):
+        self.change(used({"a@1.0.0": "1.1.4", "a@2.0.0(p@1.0.0)": "2.0.0"}),
+                    used({"a@1.0.0": "1.1.4", "a@2.0.0(p@2.0.0)": "1.1.4"}))
+        self.refused(self.BACK)
+
+    def test_the_projects_own_dependency_is_refused_too(self):
+        self.change(used({"b@1.0.0": "1.1.4"}, "2.0.0"), used({"b@1.0.0": "1.1.4"}, "1.1.4"))
+        self.refused(self.BACK)
+
+    def test_a_line_in_the_list_allows_it(self):
+        self.change(used({"a@1.0.0": "2.0.0"}), used({"a@1.0.0": "1.1.4"}))
+        self.write(ALLOWED, self.BACK + " a works only with the old one\n")
+        self.passes("allowed: " + self.BACK)
+
+    def test_what_goes_up_goes_away_or_is_new_passes(self):
+        for base, new in [
+            ({"a@1.0.0": "1.1.4"}, {"a@1.0.0": "2.0.0"}),
+            ({"a@1.0.0": "2.0.0", "b@1.0.0": "1.1.4"}, {"b@1.0.0": "1.1.4"}),
+            ({"b@1.0.0": "1.1.4"}, {"b@1.0.0": "1.1.4", "a@1.0.0": "1.1.4"}),
+            ({"a@1.0.0": "1.1.4", "a@2.0.0": "2.0.0"}, {"a@2.0.0": "2.0.0"}),
+        ]:
+            with self.subTest(base=base, new=new):
+                self.change(used(base), used(new))
+                self.passes()
+
+    def test_a_line_it_does_not_know_there_is_refused(self):
+        good = used({"a@1.0.0": "2.0.0"}, "2.0.0")
+        for old, new in [
+            ("      x: 2.0.0\n", "      x: >-\n        1.1.4\n"),
+            ("      x: 2.0.0\n", "      x: y@1.1.4\n"),
+            ("      x: 2.0.0\n", '      "x": 1.1.4\n'),
+            ("    dependencies:\n      other", "    dependencies: {x: 1.1.4}\n    more:\n      other"),
+            ("\n  a@1.0.0:\n    dep", "\n  ? a@1.0.0\n  :\n    dep"),
+            ("        version: 2.0.0\n", "        version: link:../x\n"),
+            ("        version: 2.0.0\n", ""),
+        ]:
+            with self.subTest(new=new):
+                self.assertEqual(good.count(old), 1)
+                self.change(good, good.replace(old, new))
+                self.refused("cannot read")
+
+
 class ThisRepository(unittest.TestCase):
+    def test_the_way_back_the_review_found_is_refused(self):
+        with folder() as tmp:
+            git(tmp, "init", "-q")
+            (Path(tmp) / "scripts/ci").mkdir(parents=True)
+            text, lockfile = (ROOT / LOCKS[0]).read_text(), Path(tmp) / "pnpm-lock.yaml"
+            (Path(tmp) / SCRIPT).write_text((ROOT / SCRIPT).read_text())
+            lockfile.write_text(text)
+            git(tmp, "add", "-A")
+            git(tmp, "commit", "-q", "-m", "base")
+            self.assertEqual(text.count("      bech32: 2.0.0\n"), 1)
+            back = text.replace("      bech32: 2.0.0\n", "      bech32: 1.1.4\n")
+            back = re.sub(r"\n  bech32@2\.0\.0:(\n    .*)+\n|\n  bech32@2\.0\.0: \{\}\n", "", back)
+            self.assertNotIn("bech32@2.0.0", back)
+            lockfile.write_text(back)
+            done = subprocess.run([sys.executable, SCRIPT, "HEAD", "pnpm-lock.yaml"], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn("bech32 2.0.0 1.1.4", done.stdout)
+
     def test_both_lockfiles_are_read_whole(self):
         done = subprocess.run([sys.executable, SCRIPT, "HEAD", *LOCKS], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -288,7 +383,6 @@ class ThisRepository(unittest.TestCase):
             count = len(re.findall(r"^    resolution: ", (ROOT / name).read_text(), re.M))
             self.assertGreater(count, 100)
             self.assertIn(f"{name}: {count} packages", done.stdout)
-
 
 
 class TheWorkflow(unittest.TestCase):
