@@ -53,10 +53,12 @@ The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
   - a token chosen from the list of more tokens is said to be unverified, and the Token page is read again while open (past 500 vestings, its deficit and its issuer's powers only);
   - the server opens as a page only the document and the SVGs the site ships, by name: a page added at a new address is not found;
   - `configFacts` reads the config as the plain list it is and refuses what it does not know (a decoy in a string or in a function's scope passed), `deploy.sh` and CI read the same facts, and `nginx.js` refuses a location that answers with anything but the site's files, and a file type it does not know;
-  - CI compares both lockfiles with the base commit and refuses a package that goes back to an older version, or that has another integrity for the same version; an honest downgrade takes a line with its reason in `scripts/ci/lockfile_downgrades.txt`, in the same pull request;
+  - CI compares both lockfiles with the base commit and refuses a package that goes back to an older version, one that is given an older version of what it uses, or another integrity for the same version; an honest downgrade takes a line with its reason in `scripts/ci/lockfile_downgrades.txt`, in the same pull request;
   - an action that hangs (`uses:`) fails the daily checks by itself, the nginx image has a second source, and the sandbox's test cleans up when interrupted.
 - **What stays, and why:**
   - `again` and `unread` in the owners' tool are the signer's word, and `sign` only warns when earlier payouts cannot be read (`propose` and `perform` refuse): a signature alone sends nothing;
+  - a package that is new to a lockfile may bring in, or use, an old version: `pnpm audit` in CI and in `deploy.sh` says when it is a known bad one;
+  - an action that hangs only while GitHub cleans up after it, past the limits of its steps, is cancelled without an issue: the checks run again the next day;
   - new pnpm settings must be added to the lockfile gate's list by hand: until then it refuses them;
   - the sandbox needs a Linux that lets an ordinary user create namespaces. Elsewhere a release cannot be built and a plain deploy needs `UNSANDBOXED=1`.
 
