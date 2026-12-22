@@ -14,7 +14,9 @@ const mockChain = {
   deficit: 0n,
   token: {} as Record<string, unknown>,
   down: false,
+  totalsDown: false,
   count: 1,
+  listed: 2_000,
   listReads: 0,
   olderReads: 0
 };
@@ -61,11 +63,14 @@ jest.mock('chain/vesting', () => {
         cancel: 'VESTCANCEL-ae94f5'
       }),
       tokenTotals: (token: string) =>
-        cached(`getTokenTotals:["${token}"]`, async () => ({
-          deposited: 1_000n,
-          claimed: mockChain.claimed,
-          refunded: 0n
-        })),
+        cached(`getTokenTotals:["${token}"]`, async () => {
+          if (mockChain.totalsDown) throw new Error('refused');
+          return {
+            deposited: 1_000n,
+            claimed: mockChain.claimed,
+            refunded: 0n
+          };
+        }),
       deficit: (token: string) =>
         cached(`getDeficit:["${token}"]`, async () => {
           if (mockChain.down) throw new Error('refused');
@@ -78,9 +83,12 @@ jest.mock('chain/mine', () => ({
   tokenVestings: async () => {
     mockChain.listReads++;
     return {
-      list: Array.from({ length: Math.min(mockChain.count, 2_000) }, () => ({
-        ...mockVesting
-      })),
+      list: Array.from(
+        { length: Math.min(mockChain.count, mockChain.listed) },
+        () => ({
+          ...mockVesting
+        })
+      ),
       count: mockChain.count
     };
   },
@@ -134,7 +142,9 @@ beforeEach(() => {
     deficit: 0n,
     token: {},
     down: false,
+    totalsDown: false,
     count: 1,
+    listed: 2_000,
     listReads: 0,
     olderReads: 0
   });
@@ -181,7 +191,33 @@ describe('a Token page left open', () => {
   });
 });
 
+// The review of this repair: the figures themselves could go stale unsaid.
+describe('its own figures', () => {
+  it('are said to be old when only their new reading failed, until one answers', async () => {
+    await open();
+    expect(page()).not.toMatch(/could not be read again/);
+    mockChain.totalsDown = true;
+    await aMinuteLater();
+    expect(page()).toMatch(/could not be read again/);
+    expect(screen.getByText('Deposited in total')).toBeTruthy();
+    mockChain.totalsDown = false;
+    await aMinuteLater();
+    expect(page()).not.toMatch(/could not be read again/);
+  });
+});
+
 describe('a token of thousands of vestings', () => {
+  it('with few enough listed, the older ones are not read again each minute', async () => {
+    mockChain.count = 700;
+    mockChain.listed = 300;
+    await open();
+    const { listReads, olderReads } = mockChain;
+    expect(olderReads).toBe(1);
+    await aMinuteLater();
+    expect(mockChain.listReads).toBe(listReads + 1);
+    expect(mockChain.olderReads).toBe(olderReads);
+  });
+
   it('is not listed anew each minute, while its deficit is read again', async () => {
     mockChain.count = 2_500;
     await open();

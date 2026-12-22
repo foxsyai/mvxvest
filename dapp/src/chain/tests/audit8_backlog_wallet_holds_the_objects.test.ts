@@ -116,12 +116,29 @@ describe('the nonce the wallet was asked to sign', () => {
     const asked = [claim(), claim()];
     const result = await send(asked, 'Claim');
     expect(result.hashes).toEqual(['hash-50', 'hash-51']);
-    expect(result.nextNonce).toBe(52n);
+    expect(String(result.nextNonce)).toBe('52');
     // Plain objects again once it is over.
     expect(Object.getOwnPropertyDescriptor(asked[0], 'nonce')).toMatchObject({
       value: 50n,
       writable: true
     });
+  });
+});
+
+describe('the nonce the next batch starts from', () => {
+  it('is not the one a wallet writes on the asked objects while the first is posted', async () => {
+    let held: Transaction[] = [];
+    mockWallet.current = sdkDapp(async (list) => {
+      held = list;
+      return list.map((tx) => signed(copyOf(tx)));
+    });
+    postMock.mockImplementation(async (_url: string, body: any) => {
+      held[1].nonce = 999n;
+      return { data: { txHash: `hash-${body.nonce}` } };
+    });
+    const result = await send([claim(), claim()], 'Claim');
+    expect(result.hashes).toEqual(['hash-50', 'hash-51']);
+    expect(String(result.nextNonce)).toBe('52');
   });
 });
 

@@ -6,6 +6,7 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Created } from '../Created';
 import { Mine } from '../Mine';
 import { VestingPage } from '../Vesting';
 
@@ -114,11 +115,15 @@ jest.mock('chain/vesting', () => ({
     vesting: async () => state.one,
     isKeyStamping: async () => true,
     deficit: async () => 0n,
-    claim: async () => ({ data: new Uint8Array(0), gasLimit: 0n })
+    claim: async () => ({ data: new Uint8Array(0), gasLimit: 0n }),
+    cancel: async () => ({ data: new Uint8Array(0), gasLimit: 0n }),
+    vestingCount: async () => 9
   }
 }));
 jest.mock('chain/mine', () => ({
-  claimableVestings: async () => state.list
+  claimableVestings: async () => state.list,
+  createdVestings: async () => ({ list: state.list, count: state.list.length }),
+  cancelKeysOfOthers: async () => []
 }));
 
 const flush = async () => {
@@ -196,6 +201,28 @@ describe('Sign pressed on an old answer', () => {
     await click('Sign in your wallet');
     expect(state.sent).toBe(0);
     expect(state.reads).toBe(2);
+  });
+});
+
+describe('Sign pressed on an old answer in Created', () => {
+  it('does not ask the wallet to cancel: the token is read again first', async () => {
+    state.list = [
+      vesting({ id: 9, cancelable: true, cancelNonce: 9, claimNonce: 9 })
+    ];
+    render(
+      <MemoryRouter>
+        <Created />
+      </MemoryRouter>
+    );
+    await flush();
+    await click('Cancel');
+    expect(sign()).toBeTruthy();
+    asleep(600_000);
+    state.answer = frozen;
+    await click('Sign in your wallet');
+    expect(state.sent).toBe(0);
+    expect(state.reads).toBe(2);
+    expect(sign()).toBeNull();
   });
 });
 

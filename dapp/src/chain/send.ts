@@ -726,11 +726,12 @@ export const send = async (
   // about six seconds, a cross-shard result a little longer.
   setTimeout(settled, 8_000);
   setTimeout(settled, 18_000);
-  const lastSent = transactions[(stopped?.at ?? transactions.length) - 1];
+  // From what sdk-dapp set, not from objects the wallet still holds.
+  const last = (stopped?.at ?? transactions.length) - 1;
   return {
     hashes,
     stopped,
     ...(unconfirmed.length > 0 ? { unconfirmed } : {}),
-    nextNonce: (lastSent?.nonce ?? 0n) + 1n
+    nextNonce: (nonces[last] ?? 0n) + 1n
   };
 };

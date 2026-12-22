@@ -256,6 +256,12 @@ const TokenView = ({ identifier }: { identifier: string }) => {
       {token.known && <IssuerPowers token={token} />}
       <IssuerUnread token={token} />
       <Card className='space-y-4'>
+        {Boolean(data.error) && (
+          <p className='text-xs text-warn'>
+            The vestings of this token could not be read again just now: the
+            figures below may be out of date.
+          </p>
+        )}
         <dl className='grid grid-cols-2 gap-4 sm:grid-cols-4'>
           <div>
             <dt className='text-xs text-muted'>Deposited in total</dt>
