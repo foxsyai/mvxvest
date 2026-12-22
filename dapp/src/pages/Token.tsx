@@ -262,6 +262,13 @@ const TokenView = ({ identifier }: { identifier: string }) => {
             figures below may be out of date.
           </p>
         )}
+        {!few && (
+          <p className='text-xs text-muted'>
+            With more than {REREAD_AT_MOST.toLocaleString('en-US')} vestings,
+            the list and the figures below are not read again while the page
+            stays open: reload it for those of now.
+          </p>
+        )}
         <dl className='grid grid-cols-2 gap-4 sm:grid-cols-4'>
           <div>
             <dt className='text-xs text-muted'>Deposited in total</dt>
