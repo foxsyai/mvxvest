@@ -484,15 +484,25 @@ fn case_in(
                         (MAX_TRANCHES as u128).min(total).min(duration as u128) as usize;
                     (cliff, 1usize..=max_count)
                         .prop_flat_map(move |(cliff, count)| {
+                            // count - 1 distinct times in start..end, in order: drawn with repeats in a
+                            // range shorter by count - 2, sorted, the i-th moved up by i. A set drawn
+                            // directly is thrown away on any repeat, which near a full range is nearly
+                            // every draw ("Too many local rejects").
+                            let before_end = count as u64 - 1;
                             (
                                 Just(cliff),
                                 0u128..=(total - count as u128),
-                                proptest::collection::btree_set(start..end, count - 1),
+                                proptest::collection::vec(0..=(duration - before_end), count - 1),
                                 proptest::collection::vec(any::<u64>(), count),
                             )
                         })
-                        .prop_map(move |(cliff, cliff_amount, times, weights)| {
-                            let mut times: Vec<u64> = times.into_iter().collect();
+                        .prop_map(move |(cliff, cliff_amount, mut offsets, weights)| {
+                            offsets.sort_unstable();
+                            let mut times: Vec<u64> = offsets
+                                .iter()
+                                .enumerate()
+                                .map(|(i, offset)| start + offset + i as u64)
+                                .collect();
                             times.push(end);
                             // Every tranche at least 1; the rest spread by weight,
                             // the remainder in the last one.
