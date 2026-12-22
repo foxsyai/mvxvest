@@ -25,6 +25,7 @@ describe('a location of a site answers with the files of its root', () => {
     ['another folder for some addresses', '    location ^~ /claim/ { root /srv/other; }'],
     ['another document for some addresses', '    location ^~ /claim/ { try_files $uri /other.html; }'],
     ['a redirect of the whole site', '    return 302 https://example.invalid$request_uri;'],
+    ['a site whose routes are all not found', '    location ^~ /claim/ { try_files $uri /index.html; return 404; }'],
     // The review of the rule that only the release's documents open as pages: a type decides what opens as one.
     ['a text file that opens as a page', '    types { text/html html txt; }'],
     ['a type this tool does not know', '    types { application/xhtml+xml webp; }'],
@@ -36,6 +37,12 @@ describe('a location of a site answers with the files of its root', () => {
       assert.throws(() => hostRules(withLine(line), 'mvxvest.io'), /not supported|twice/);
     });
   }
+
+  it('refuses a location / that returns before it looks for a file', () => {
+    const text = NGINX.replace(ROUTES, ROUTES.replace(' }', ' return 404; }'));
+    assert.notEqual(text, NGINX);
+    assert.throws(() => hostRules(text, 'mvxvest.io'), /not supported/);
+  });
 
   it('refuses a site that leaves the types to the server: an added file could open as a page', () => {
     const none = NGINX.replace(/ {4}types \{\n(?: {8}.*\n)+ {4}\}\n/, '');

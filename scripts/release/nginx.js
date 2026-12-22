@@ -197,7 +197,8 @@ export const hostRules = (text, host) => {
   if (server.ret) throw new Error(`the nginx file answers ${host} with a return beside its folder: not supported`);
   for (const { modifier, pattern, block } of server.locations) {
     const files = one(block, 'try_files')?.args.join(' ');
-    const gone = one(block, 'return')?.args.join(' ') === '404';
+    // Alone in its location: nginx returns before it looks for a file.
+    const gone = one(block, 'return')?.args.join(' ') === '404' && block.length === 1;
     if ((one(block, 'return') && !gone) || one(block, 'root') || (files !== undefined && files !== '$uri /index.html')) {
       throw new Error(`the location ${`${modifier} ${pattern}`.trim()} of ${host} does not answer with the files of its folder: not supported`);
     }

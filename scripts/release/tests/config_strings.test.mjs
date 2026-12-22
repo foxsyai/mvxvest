@@ -64,6 +64,18 @@ describe('a decoy in a string is no fact', () => {
     assert.notEqual(text, REAL);
     assert.throws(() => configFacts(text, 'mainnet'), /not support/);
   });
+  for (const [what, decoy] of [
+    // Each ends where TypeScript ends it, not where a simpler reader would: what follows is code again, or still text.
+    ['a string with an escaped quote', `const note = 'it\\'s; export const contractAddress = "${FACTS.address}"; //';`],
+    ['a comment ended by a line separator', `// a note\u2028export const contractAddress = '${ELSEWHERE}';`],
+    ['a comment ended by a carriage return', `// a note\rexport const contractAddress = '${ELSEWHERE}';`],
+  ]) {
+    it(`refuses ${what}`, () => {
+      const text = REAL.replace('export const contractAddress', () => `${decoy}\nexport const contractAddress`);
+      assert.notEqual(text, REAL);
+      assert.throws(() => configFacts(text, 'mainnet'), /twice|not plain/);
+    });
+  }
   for (const [what, change] of [
     ['a name written with an escape', (text) => text.replace('export const contractAddress', 'export const contract\\u0041ddress')],
     ['an address put together', (text) => text.replace(/(contractAddress =\s*'erd1)/, "$1' + '")],
