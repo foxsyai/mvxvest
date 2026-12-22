@@ -397,6 +397,10 @@ const removeFolder = (folder) => {
  * once every process of the sandbox has ended, and only then copied to `out`.
  */
 const buildOne = (network, { commit, out }) => {
+  // `out` is removed before the build is copied there: only an earlier build, or nothing, is.
+  if (existsSync(out) && readdirSync(out).length && !existsSync(join(out, 'version.txt'))) {
+    throw new Error(`${out} holds no version.txt: it is no earlier build, so it is left as it is (remove it first, or name another --out)`);
+  }
   if (spawnSync('unshare', ['-Urnmpif', 'true'], { stdio: 'ignore' }).status !== 0) {
     throw new Error('unshare -Urnmpif does not work here: this machine cannot build apart from your files and keys');
   }
