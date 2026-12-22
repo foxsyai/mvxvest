@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { PayoutBlock, payoutBlock } from 'chain/reads';
 import { REREAD_MS, useReread } from './useReread';
 
+/**
+ * The oldest answer Sign goes on with: the minute's re-read, and the time a slow
+ * read takes, one that times out once (15 s) and answers when tried again. A
+ * slower one is held back and read again: one more press, never a wrong one.
+ */
+const SIGN_ON_MS = REREAD_MS + 30_000;
+
 /** Per token: what stops it reaching the wallet, null for nothing, or unread. */
 export type PayoutCheck = Record<string, PayoutBlock | 'unread' | null>;
 
@@ -117,10 +124,12 @@ export const usePayoutCheck = (
   /**
    * Whether the answer on the page may be signed on now, asked when Sign is
    * pressed: the timer above does not run while the laptop sleeps. An old one is
-   * held back and read again.
+   * held back and read again. Old is older than the minute's re-read and the
+   * time that read may take (SIGN_ON_MS): a little over the minute, the next
+   * answer is on its way (the review of the follow-up).
    */
   const recent = () => {
-    if (!key || (answer && Date.now() - answer.at <= REREAD_MS)) return true;
+    if (!key || (answer && Date.now() - answer.at <= SIGN_ON_MS)) return true;
     setAnswer((last) => last && { ...last, old: true });
     readAgain();
     return false;
