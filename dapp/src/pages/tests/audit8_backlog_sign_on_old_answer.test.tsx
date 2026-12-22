@@ -235,3 +235,25 @@ describe('Sign pressed on a recent answer', () => {
     expect(state.reads).toBe(1);
   });
 });
+
+// The review of the follow-up: the minute's re-read answers a few seconds after
+// it starts, so the answer is a little over a minute old while it is on its
+// way. Held back there, a press brought the checks back and asked for a second
+// one; only an answer older than a read can take is old.
+describe('Sign pressed while the minute’s re-read is on its way', () => {
+  it('asks the wallet at once', async () => {
+    await openClaim();
+    // The read the minute starts takes its time.
+    state.answer = () => new Promise(() => undefined);
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    await flush();
+    expect(state.reads).toBe(2);
+    await act(async () => {
+      jest.advanceTimersByTime(5_000);
+    });
+    await click('Sign in your wallet');
+    expect(state.sent).toBe(1);
+  });
+});
