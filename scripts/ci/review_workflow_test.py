@@ -2,10 +2,11 @@
 """The review workflow brought in line with mvxsafe's (its src/tests/reviewWorkflow.test.ts and
 src/__audit__/dec05/ops/FIN-OPS-04.test.ts, ported here), on 7 Dec 2026:
 
-1. The runs (the owner's choices of 2026-11-10 and 2026-11-23): Claude Fable 5.2 at high effort on the main
-   token, then Claude Opus 5.5 at extra-high effort on the main token, then Fable on the backup token, last Opus
-   on the backup token. A run starts only when the run before it provably reached no model. The job summary and
-   the status name the run that gave the verdict.
+1. The runs (the owner's choices of 2026-11-10, 2026-11-23 and 2026-12-22): Claude Fable 5.2 at high effort on
+   the main token, then Fable on the backup token, then Claude Opus 5.5 at extra-high effort on the main token,
+   last Opus on the backup token; without a backup token Opus on the main token follows Fable. A run starts only
+   when the run before it provably got no answer from its own model (mvxsafe's #59 and #60, 22 Dec 2026). The job
+   summary and the status name the run that gave the verdict.
 2. REV-2: what Bun and npm would load from the root of the checkout (bunfig.toml, .bunfig.toml, .npmrc, .env and
    every .env.* but .env.example) is removed before the review. The action is a Bun program working in that
    folder, with the tokens in reach.
@@ -22,8 +23,8 @@ src/__audit__/dec05/ops/FIN-OPS-04.test.ts, ported here), on 7 Dec 2026:
    main may use, so a workflow pushed on another branch cannot read the tokens as it could read repository secrets.
 
 On 22 Dec 2026 a refusal of Fable on the main token passed for a run that reached it, because Claude Code had made
-a small call of its own on another model first: the check after each run now asks whether that run's own model
-answered.
+a small call of its own on another model first: the check after each run now asks whether the model the record's
+init message names wrote anything.
 
 Run: python3 scripts/ci/review_workflow_test.py   (needs git, bash and jq; without them it fails, never skips)
 
@@ -139,48 +140,56 @@ def prompt():
 
 RUNS = [
     ("Claude Code review", "secrets.CLAUDE_CODE_OAUTH_TOKEN }}", "claude_args: &review_args |", None),
-    ("Claude Code review with Opus", "secrets.CLAUDE_CODE_OAUTH_TOKEN }}", "claude_args: &opus_args |",
-     "steps.started.outputs.retry"),
     ("Claude Code review on the backup token", "secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}", "claude_args: *review_args",
-     "steps.started_opus.outputs.retry"),
+     "steps.started.outputs.next == 'backup'"),
+    ("Claude Code review with Opus", "secrets.CLAUDE_CODE_OAUTH_TOKEN }}", "claude_args: &opus_args |",
+     "steps.started.outputs.next == 'main' || steps.started_backup.outputs.next == 'main'"),
     ("Claude Code review on the backup token with Opus", "secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}",
-     "claude_args: *opus_args", "steps.started_backup.outputs.retry"),
+     "claude_args: *opus_args", "steps.started_opus.outputs.next == 'backup'"),
 ]
+CHECKS = ["Did the review reach the model", "Did the backup review reach the model", "Did the Opus review reach the model"]
 
 NO_MODEL = {"type": "result", "is_error": True, "total_cost_usd": 0, "modelUsage": {}}
 REACHED = {"type": "result", "is_error": True, "total_cost_usd": 0.42,
            "modelUsage": {"claude-fable-5-2": {"inputTokens": 1000}}}
-# What the first two runs on #52 left on 22 Dec 2026: Fable refused at once on the main token, but Claude Code had
-# already made a small call of its own on another model, so the record holds a cost and that model only. No
-# comment can come from such a run: the review's model never answered.
-OTHER_MODEL_ONLY = {"type": "result", "is_error": True, "total_cost_usd": 0.0003519, "num_turns": 1,
-                    "modelUsage": {"claude-haiku-5-5": {"contextWindow": 1000000, "maxOutputTokens": 128000}}}
-REACHED_AND_OTHER = {"type": "result", "is_error": True, "total_cost_usd": 0.4203519,
-                     "modelUsage": {"claude-haiku-5-5": {"inputTokens": 300}, "claude-fable-5-2": {"inputTokens": 1000}}}
-OPUS_REACHED = {"type": "result", "is_error": True, "total_cost_usd": 0.9,
-                "modelUsage": {"claude-haiku-5-5": {"inputTokens": 300}, "claude-opus-5-5": {"inputTokens": 1000}}}
+# A billed run whose record names no model at all: it may have reached the review's model, so never a second run.
 BILLED_UNKNOWN = {"type": "result", "is_error": True, "total_cost_usd": 0.42}
 
+# A failed run whose own model never answered (22 Dec 2026, a used-up Fable limit on the main token: #52 here,
+# mvxsafe's #57 there). Claude Code asks Haiku for a side task before the first turn, so the run has a cost and a
+# model in its usage although the review's model wrote nothing. The record's init message names the run's own model.
+INIT_FABLE = {"type": "system", "subtype": "init", "model": "claude-fable-5-2"}
+INIT_OPUS = {"type": "system", "subtype": "init", "model": "claude-opus-5-5"}
+ONLY_HAIKU = {"type": "result", "is_error": True, "total_cost_usd": 0.0003519,
+              "modelUsage": {"claude-haiku-5-5": {"inputTokens": 210, "outputTokens": 12, "costUSD": 0.0003519}}}
+FABLE_SILENT = {"type": "result", "is_error": True, "total_cost_usd": 0.0387709,
+                "modelUsage": {"claude-haiku-5-5": {"inputTokens": 30000, "outputTokens": 400, "costUSD": 0.0387709},
+                               "claude-fable-5-2": {"inputTokens": 0, "outputTokens": 0, "costUSD": 0}}}
+FABLE_WROTE = {"type": "result", "is_error": True, "total_cost_usd": 1.19,
+               "modelUsage": {"claude-haiku-5-5": {"inputTokens": 210, "outputTokens": 12, "costUSD": 0.0003},
+                              "claude-fable-5-2": {"inputTokens": 90000, "outputTokens": 2500, "costUSD": 1.19}}}
 
-def check(nxt, backup, record=None, verdict=None, model="claude-fable-5-2"):
-    """The check after a run of this model, in a fresh RUNNER_TEMP: whether the next run starts, and whether the
-    record it read is still there."""
+
+def check(nxt, backup, record=None, verdict=None, if_no_backup=None):
+    """The check after a run, in a fresh RUNNER_TEMP: the token of the run it starts ("next=" when none starts) and
+    whether the record it read is still there. A record is one message or a list of them, as the action writes."""
     import json
     with folder() as temp:
         rec = Path(temp) / "claude-execution-output.json"
         if record is not None:
-            rec.write_text(json.dumps([record]))
+            rec.write_text(json.dumps(record if isinstance(record, list) else [record]))
         if verdict is not None:
             (Path(temp) / "claude-review-verdict").write_text(verdict)
         out = Path(temp) / "output"
-        status, said = run_step(step_script(REVIEW, "Did the review reach the model"), temp,
-                                {"RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(out), "NEXT": nxt, "MODEL": model,
-                                 "HAS_BACKUP": "true" if backup else "false"})
+        env = {"RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(out), "NEXT": nxt, "HAS_BACKUP": "true" if backup else "false"}
+        if if_no_backup:
+            env["IF_NO_BACKUP"] = if_no_backup
+        status, said = run_step(step_script(REVIEW, CHECKS[0]), temp, env)
         assert status == 0, said
-        return {"retry": out.read_text().strip() if out.exists() else "", "record_kept": rec.exists(), "said": said}
+        return {"next": out.read_text().strip() if out.exists() else "", "record_kept": rec.exists(), "said": said}
 
 
-def enforce(outcomes, verdict=None):
+def enforce(main_fable, backup_fable, main_opus, backup_opus, verdict=None):
     """Enforce verdict with the outcomes of the four runs ("skipped" for a run that never started, as GitHub
     gives it)."""
     with folder() as temp:
@@ -189,8 +198,8 @@ def enforce(outcomes, verdict=None):
         out, summary = Path(temp) / "output", Path(temp) / "summary"
         status, said = run_step(step_script(REVIEW, ENFORCE), temp, {
             "RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary),
-            "RUN_MAIN_FABLE": outcomes[0], "RUN_MAIN_OPUS": outcomes[1],
-            "RUN_BACKUP_FABLE": outcomes[2], "RUN_BACKUP_OPUS": outcomes[3]})
+            "RUN_MAIN_FABLE": main_fable, "RUN_BACKUP_FABLE": backup_fable,
+            "RUN_MAIN_OPUS": main_opus, "RUN_BACKUP_OPUS": backup_opus})
         return {"status": status, "by": out.read_text().strip() if out.exists() else "",
                 "summary": summary.read_text() if summary.exists() else "", "said": said}
 
@@ -204,7 +213,7 @@ class ReviewRuns(unittest.TestCase):
         self.assertEqual(opus[2:], fable[2:])
         self.assertIn("--allowedTools", "\n".join(fable[2:]))
 
-    def test_main_fable_main_opus_backup_fable_backup_opus_each_only_after_the_one_before_it(self):
+    def test_main_fable_backup_fable_main_opus_backup_opus_each_only_after_the_one_before_it(self):
         for name, token, args, after in RUNS:
             with self.subTest(run=name):
                 text = step(name)
@@ -214,81 +223,98 @@ class ReviewRuns(unittest.TestCase):
                 self.assertIn("path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}", text)
                 self.assertRegex(text, r"prompt: (&|\*)review_prompt")
                 if after:
-                    self.assertIn(f"if: ${{{{ {after} == 'true' }}}}", text)
+                    self.assertIn(f"if: ${{{{ {after} }}}}", text)
                 else:
                     self.assertNotRegex(text, r"(?m)^\s+if:")
-        order = [REVIEW.find(f"      - name: {name}\n") for name, *_ in RUNS]
+        names = [RUNS[0][0], CHECKS[0], RUNS[1][0], CHECKS[1], RUNS[2][0], CHECKS[2], RUNS[3][0]]
+        order = [REVIEW.find(f"      - name: {name}\n") for name in names]
+        self.assertTrue(all(at >= 0 for at in order), order)
         self.assertEqual(order, sorted(order))
 
     def test_one_check_between_the_runs_naming_the_token_of_the_run_it_may_start(self):
-        self.assertEqual(step_env(REVIEW, "Did the review reach the model").get("NEXT"), "main")
-        self.assertEqual(step_env(REVIEW, "Did the Opus review reach the model").get("NEXT"), "backup")
-        self.assertEqual(step_env(REVIEW, "Did the backup review reach the model").get("NEXT"), "backup")
-        for name in ("Did the Opus review reach the model", "Did the backup review reach the model"):
+        self.assertEqual(step_env(REVIEW, CHECKS[0]).get("NEXT"), "backup")
+        self.assertEqual(step_env(REVIEW, CHECKS[0]).get("IF_NO_BACKUP"), "main")
+        self.assertEqual(step_env(REVIEW, CHECKS[1]).get("NEXT"), "main")
+        self.assertEqual(step_env(REVIEW, CHECKS[2]).get("NEXT"), "backup")
+        self.assertIsNone(step_env(REVIEW, CHECKS[2]).get("IF_NO_BACKUP"))
+        for name in CHECKS[1:]:
             self.assertIn("run: *reached_model", step(name))
 
-    def test_opus_on_the_main_token_follows_a_fable_run_that_reached_no_model_without_a_backup_token(self):
-        got = check("main", backup=False, record=NO_MODEL)
-        self.assertEqual(got["retry"], "retry=true", got["said"])
-        self.assertIn("on the main token", got["said"])
+    # The check between two runs
+
+    def test_fable_on_the_backup_token_follows_fable_that_reached_no_model_on_the_main_token(self):
+        got = check("backup", backup=True, record=NO_MODEL, if_no_backup="main")
+        self.assertEqual(got["next"], "next=backup", got["said"])
+        self.assertIn("on the backup token", got["said"])
         # The next run writes its own record: this one must not be read again.
         self.assertFalse(got["record_kept"])
 
-    def test_a_backup_run_starts_only_when_the_backup_token_is_set_control(self):
-        self.assertEqual(check("backup", backup=True, record=NO_MODEL)["retry"], "retry=true")
-        self.assertEqual(check("backup", backup=False, record=NO_MODEL)["retry"], "retry=false")
-
-    def test_no_run_follows_one_that_reached_the_model_recorded_a_verdict_or_left_no_record_control(self):
-        self.assertEqual(check("main", backup=True, record=REACHED)["retry"], "retry=false")
-        self.assertEqual(check("main", backup=True, record=NO_MODEL, verdict="block\nhigh: the fee differs\n")["retry"],
-                         "retry=false")
-        self.assertEqual(check("main", backup=True)["retry"], "retry=false")
-
-    def test_a_fable_run_billed_only_for_another_models_call_reached_no_model(self):
-        got = check("main", backup=True, record=OTHER_MODEL_ONLY)
-        self.assertEqual(got["retry"], "retry=true", got["said"])
+    def test_opus_on_the_main_token_follows_when_no_backup_token_is_set(self):
+        got = check("backup", backup=False, record=NO_MODEL, if_no_backup="main")
+        self.assertEqual(got["next"], "next=main", got["said"])
         self.assertIn("on the main token", got["said"])
         self.assertFalse(got["record_kept"])
 
-    def test_an_opus_run_billed_only_for_another_models_call_reached_no_model(self):
-        got = check("backup", backup=True, record=OTHER_MODEL_ONLY, model="claude-opus-5-5")
-        self.assertEqual(got["retry"], "retry=true", got["said"])
-        self.assertIn("on the backup token", got["said"])
+    def test_opus_on_the_main_token_follows_fable_that_reached_no_model_on_the_backup_token(self):
+        self.assertEqual(check("main", backup=True, record=NO_MODEL)["next"], "next=main")
 
-    def test_a_run_whose_own_model_answered_is_never_followed_whatever_else_it_used_control(self):
-        self.assertEqual(check("main", backup=True, record=REACHED_AND_OTHER)["retry"], "retry=false")
-        self.assertEqual(check("backup", backup=True, record=OPUS_REACHED, model="claude-opus-5-5")["retry"],
-                         "retry=false")
-        # Fable's record read after an Opus run would still say "reached": each run is judged by its own model.
-        self.assertEqual(check("backup", backup=True, record=REACHED, model="claude-fable-5-2")["retry"],
-                         "retry=false")
+    def test_opus_on_the_backup_token_starts_only_when_the_backup_token_is_set(self):
+        self.assertEqual(check("backup", backup=True, record=NO_MODEL)["next"], "next=backup")
+        got = check("backup", backup=False, record=NO_MODEL)
+        self.assertEqual(got["next"], "next=", got["said"])
+        self.assertIn("no CLAUDE_CODE_OAUTH_TOKEN_BACKUP secret", got["said"])
 
-    def test_a_billed_run_whose_record_names_no_model_is_never_followed_control(self):
-        # Without the models it used, a billed run may have reached the review's model: never a second comment.
-        self.assertEqual(check("main", backup=True, record=BILLED_UNKNOWN)["retry"], "retry=false")
+    def test_no_run_follows_one_that_reached_the_model_recorded_a_verdict_or_left_no_record(self):
+        self.assertEqual(check("main", backup=True, record=REACHED)["next"], "next=")
+        self.assertEqual(check("backup", backup=True, record=NO_MODEL, if_no_backup="main",
+                               verdict="block\nhigh: the fee differs\n")["next"], "next=")
+        self.assertEqual(check("main", backup=True)["next"], "next=")
 
-    def test_each_check_is_told_the_model_of_the_run_before_it(self):
-        fable, opus = anchored("review_args")[0], anchored("opus_args")[0]
-        for name, args in (("Did the review reach the model", fable), ("Did the Opus review reach the model", opus),
-                           ("Did the backup review reach the model", fable)):
-            with self.subTest(check=name):
-                self.assertEqual(f"--model {step_env(REVIEW, name).get('MODEL')}", args)
+    # A run whose own model never answered
+
+    def test_the_next_run_starts_when_only_haiku_answered(self):
+        got = check("backup", backup=True, record=[INIT_FABLE, ONLY_HAIKU], if_no_backup="main")
+        self.assertEqual(got["next"], "next=backup", got["said"])
+        self.assertFalse(got["record_kept"])
+
+    def test_the_next_run_starts_when_fable_is_in_the_usage_but_wrote_nothing(self):
+        self.assertEqual(check("main", backup=True, record=[INIT_FABLE, FABLE_SILENT])["next"], "next=main")
+
+    def test_the_opus_run_is_judged_by_what_opus_wrote(self):
+        self.assertEqual(check("backup", backup=True, record=[INIT_OPUS, ONLY_HAIKU])["next"], "next=backup")
+
+    def test_no_run_follows_once_the_runs_own_model_wrote_something(self):
+        self.assertEqual(check("main", backup=True, record=[INIT_FABLE, FABLE_WROTE])["next"], "next=")
+
+    def test_a_billed_run_whose_record_names_no_model_is_never_followed(self):
+        self.assertEqual(check("main", backup=True, record=BILLED_UNKNOWN)["next"], "next=")
+
+    # The verdict names the run that gave it
 
     def test_the_verdict_names_fable_on_the_main_token_when_the_first_run_gave_it(self):
-        got = enforce(["success", "skipped", "skipped", "skipped"], "pass\nread every file\n")
+        got = enforce("success", "skipped", "skipped", "skipped", "pass\nread every file\n")
         self.assertEqual(got["status"], 0, got["said"])
         self.assertEqual(got["by"], "by=Fable 5.2 high on the main token")
         self.assertIn("Claude review PASS (Fable 5.2 high on the main token)", got["said"])
         self.assertIn("Reviewed by Fable 5.2 high on the main token", got["summary"])
 
-    def test_the_verdict_names_opus_on_the_main_token_after_fable_reached_no_model(self):
-        got = enforce(["failure", "success", "skipped", "skipped"], "block\nhigh: the amount differs\n")
+    def test_the_verdict_names_fable_on_the_backup_token_after_fable_reached_no_model_on_the_main_token(self):
+        got = enforce("failure", "success", "skipped", "skipped", "block\nhigh: the amount differs\n")
         self.assertEqual(got["status"], 1, got["said"])
+        self.assertEqual(got["by"], "by=Fable 5.2 high on the backup token")
+
+    def test_the_verdict_names_opus_on_the_main_token_after_fable_reached_no_model_on_both_tokens(self):
+        got = enforce("failure", "failure", "success", "skipped", "pass\nread every file\n")
+        self.assertEqual(got["status"], 0, got["said"])
         self.assertEqual(got["by"], "by=Opus 5.5 xhigh on the main token")
         self.assertIn("Reviewed by Opus 5.5 xhigh on the main token", got["summary"])
 
+    def test_the_verdict_names_opus_on_the_main_token_after_fable_without_a_backup_token(self):
+        got = enforce("failure", "skipped", "success", "skipped", "pass\nread every file\n")
+        self.assertEqual(got["by"], "by=Opus 5.5 xhigh on the main token")
+
     def test_the_last_run_is_named_when_no_run_recorded_a_verdict(self):
-        got = enforce(["failure", "failure", "failure", "failure"])
+        got = enforce("failure", "failure", "failure", "failure")
         self.assertEqual(got["status"], 1)
         self.assertIn("the last run: Opus 5.5 xhigh on the backup token", got["said"])
 
