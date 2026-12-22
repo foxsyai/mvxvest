@@ -85,8 +85,9 @@ fi
 # in that time used to ship under this commit's name (sixth audit, A6-OPS-05).
 COMMIT="$(git rev-parse HEAD)"
 # The release tools build the site, read its config's facts and check a release,
-# with the commit's key file: they are held to the commit like dapp/ is.
-GATED=(. :/scripts/server/nginx-mvxvest.io.conf :/scripts/release :/release-key.pub)
+# with the commit's key file, and the lockfile check runs below: they are held to
+# the commit like dapp/ is.
+GATED=(. :/scripts/server/nginx-mvxvest.io.conf :/scripts/release :/release-key.pub :/scripts/ci)
 tree_gates() {
   [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
     { echo "REFUSING: the commit changed while this script ran ($(git rev-parse --short HEAD), not ${COMMIT:0:7})."; exit 1; }
@@ -100,12 +101,12 @@ tree_gates() {
   [ -z "$stray" ] || { echo "REFUSING: files git ignores would ship or change the build:"; echo "$stray" | sed 's/^/  /'; exit 1; }
   # Nor is git status told about a tracked file flagged skip-worktree or
   # assume-unchanged, which then ships changed (OPZ-01).
-  flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
+  flagged="$(git ls-files -v -- "${GATED[@]}" | grep -E '^[a-zS] ' || true)"
   [ -z "$flagged" ] || { echo "REFUSING: files hidden from git status (skip-worktree or assume-unchanged):"; echo "$flagged" | sed 's/^/  /'; exit 1; }
   # A tracked symbolic link passes every check above, while Vite copies what it
   # points to: a file of this machine, outside the repository (sixth audit,
-  # A6-OPS-06). dapp/ has none.
-  links="$(git ls-files -s -- . | grep '^120000' || true)"
+  # A6-OPS-06). There are none.
+  links="$(git ls-files -s -- "${GATED[@]}" | grep '^120000' || true)"
   [ -z "$links" ] || { echo "REFUSING: tracked symbolic links, whose targets would ship:"; echo "$links" | sed 's/^/  /'; exit 1; }
 }
 tree_gates
@@ -222,6 +223,10 @@ fi
 
 # The working copy is still what the gates saw at the start (A6-OPS-05).
 tree_gates
+
+# Plain files only, whoever built them: rsync would send a link as it is.
+odd="$(find "$BUILD" ! -type f ! -type d)"
+[ -z "$odd" ] || { echo "REFUSING: $BUILD/ holds what are neither files nor folders:"; echo "$odd" | sed 's/^/  /'; exit 1; }
 
 # The bundle has to say, twice and independently, that it is what we are about
 # to publish: the marker the build writes from its config, and the network that

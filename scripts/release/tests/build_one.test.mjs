@@ -121,6 +121,21 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     assert.equal(git('status', '--porcelain'), 'M dapp/src/config/config.devnet.ts');
   });
 
+  it('leaves nothing behind when a package takes the rights to its folders away', () => {
+    jest('exit 0');
+    vite(`
+      fs.mkdirSync('build/shut'); fs.writeFileSync('build/shut/file.txt', 'x'); fs.chmodSync('build/shut', 0o555);
+      fs.mkdirSync(process.env.TMPDIR + '/a/b', { recursive: true }); fs.chmodSync(process.env.TMPDIR + '/a', 0);`);
+    const temp = join(work, 'temp-shut');
+    mkdirSync(temp);
+    for (const again of ['the first time', 'over the folder it left']) {
+      const run = site({ TMPDIR: temp });
+      assert.equal(run.code, 0, `${again}: ${run.all}`);
+      assert.equal(readFileSync(join(out(), 'shut', 'file.txt'), 'utf8'), 'x');
+      assert.deepEqual(readdirSync(temp), []);
+    }
+  });
+
   for (const [what, link] of [
     ['a link in the build', `fs.symlinkSync(${JSON.stringify('/etc/passwd')}, 'build/more.txt');`],
     ['a build folder that is a link', "fs.renameSync('build', 'other'); fs.symlinkSync('other', 'build');"],

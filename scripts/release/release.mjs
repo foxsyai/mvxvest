@@ -368,6 +368,17 @@ const checkBuild = (dir, commit, network) => {
   if (!code.includes('Minified React error')) throw new Error(`the ${network} build is a development build`);
 };
 
+/** Removes a folder that a package's code wrote in: it may have taken away the rights to its own folders. */
+const removeFolder = (folder) => {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch (error) {
+    if (error.code !== 'EACCES') throw error;
+    spawnSync('chmod', ['-R', 'u+rwX', folder], { stdio: 'ignore' });
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
+
 /**
  * One site of `commit`, built and tested in the sandbox for a deploy that is no release (deploy.sh, the incident
  * path): it ran the packages' code in the maintainer's shell, where the deploy key is at hand (eighth audit,
@@ -381,7 +392,7 @@ const buildOne = (network, { commit, out }) => {
   }
   const packages = realpathSync(join(REPO, 'dapp', 'node_modules'));
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-build-')));
-  const cleanUp = () => rmSync(work, { recursive: true, force: true });
+  const cleanUp = () => removeFolder(work);
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => {
     cleanUp();
     process.exit(130);
@@ -414,7 +425,7 @@ const buildOne = (network, { commit, out }) => {
     if (!lstatSync(built).isDirectory()) throw new Error('the build is no folder');
     hashTree(built);
     checkBuild(built, commit, network);
-    rmSync(out, { recursive: true, force: true });
+    removeFolder(out);
     cpSync(built, out, { recursive: true });
   } finally {
     cleanUp();
@@ -507,7 +518,7 @@ const build = async (version, options) => {
   const store = execFileSync('pnpm', ['store', 'path'], { cwd: join(repo, 'dapp'), encoding: 'utf8' }).trim();
 
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-release-')));
-  const cleanUp = () => rmSync(work, { recursive: true, force: true });
+  const cleanUp = () => removeFolder(work);
   const interrupted = () => {
     cleanUp();
     process.exit(130);

@@ -104,9 +104,10 @@ const filesOf = (dir, at = '') =>
 
 /**
  * Runs deploy.sh devnet. `meanwhile` is a shell line that runs once, when the script first calls pnpm: every gate
- * on the tree has passed by then, and the build has not started.
+ * on the tree has passed by then, and the build has not started. `afterBuild` runs after a build in this shell
+ * (UNSANDBOXED=1); with `noSandbox` the machine cannot make one.
  */
-function runDeploy(repo, { meanwhile = '' } = {}) {
+function runDeploy(repo, { meanwhile = '', afterBuild = '', noSandbox = false, env = {} } = {}) {
   const { work, tmp } = repo;
   const shim = join(tmp, 'shim');
   const log = join(tmp, 'calls.log');
@@ -127,12 +128,14 @@ function runDeploy(repo, { meanwhile = '' } = {}) {
       `  "install"*) [ -e "${tmp}/meanwhile.done" ] || { : > "${tmp}/meanwhile.done"; "${tmp}/meanwhile.sh"; }; echo "(shim) pnpm install skipped: node_modules is the linked, locked tree"; exit 0;;\n` +
       `  "-s exec jest"*) echo "(shim) jest skipped"; exit 0;;\n` +
       `  "audit"*) echo "(shim) pnpm audit answers 0"; exit 0;;\n` +
+      (afterBuild ? `  "build-"*) "${realPnpm}" "$@" || exit; ${afterBuild}; exit;;\n` : '') +
       `esac\nexec "${realPnpm}" "$@"`
   );
   // What rsync is asked to upload is kept, so the case is judged by what would have reached the server.
   // Asked for the server's version.txt (the folder the key reaches), it holds the devnet site.
   shimOf('rsync', `case "$*" in *:version.txt*) for a in "$@"; do last="$a"; done; printf '%s\\n' 'seen devnet' > "$last";; esac\nfor a in "$@"; do case "$a" in build/) rm -rf "${shipped}"; cp -R build "${shipped}";; esac; done\nexit 0`);
   shimOf('ssh', 'exit 0');
+  if (noSandbox) shimOf('unshare', 'exit 1');
   shimOf(
     'curl',
     `case "$*" in *accounts/*codeHash*) printf '%s' '${answer}'; exit 0;; *http_code*) printf 200;; *version.txt) cat "${join(work, 'dapp', 'build', 'version.txt')}";; esac\nexit 0`
@@ -141,7 +144,7 @@ function runDeploy(repo, { meanwhile = '' } = {}) {
   writeFileSync(join(tmp, 'deploy-key'), 'a stand-in key, never read\n');
   const run = spawnSync('bash', ['deploy.sh', 'devnet'], {
     cwd: join(work, 'dapp'),
-    env: { ...process.env, DEPLOY_KEY_DEVNET: join(tmp, 'deploy-key'), PATH: `${shim}:${process.env.PATH}` },
+    env: { ...process.env, UNSANDBOXED: '', ...env, DEPLOY_KEY_DEVNET: join(tmp, 'deploy-key'), PATH: `${shim}:${process.env.PATH}` },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   });
@@ -233,6 +236,25 @@ withRepo('A6-OPS-06', '(A6-OPS-06) a tracked symbolic link under dapp/public/ th
   if (served !== undefined && served.includes(CANARY)) {
     bugs.push('(A6-OPS-06) the upload holds the bytes of a file outside the repository, reached through a tracked symbolic link');
   }
+});
+
+// The review of the eighth audit's repairs (22 Dec 2026): what the plain deploy says of its own build.
+const mustRefuse = (what, repo, why, options) => {
+  const r = runDeploy(repo, options);
+  say(r);
+  if (r.uploaded) bugs.push(`(A8-PLAIN) ${what} was uploaded`);
+  else if (r.status === 0 || !r.said.some((l) => why.test(l))) bugs.push(`(A8-PLAIN) ${what} was not refused for that: exit ${r.status}`);
+};
+withRepo('A8-PLAIN', '(A8-PLAIN a) a machine that cannot make a sandbox, and nobody said UNSANDBOXED=1', {}, (repo) =>
+  mustRefuse('a build in the shell nobody asked for', repo, /in the sandbox/, { noSandbox: true }));
+withRepo('A8-PLAIN', '(A8-PLAIN b) UNSANDBOXED=1 and a build that holds a symbolic link', {}, (repo) =>
+  mustRefuse('a link in a build made in the shell', repo, /neither files nor folders/, {
+    noSandbox: true, env: { UNSANDBOXED: '1' }, afterBuild: 'ln -s /etc/hosts build/more.txt'
+  }));
+withRepo('A8-PLAIN', '(A8-PLAIN c) a change of the release tools that git status is told not to show', {}, (repo) => {
+  writeFileSync(join(repo.work, 'scripts/release/config.js'), '// changed\n');
+  git(repo.work, 'update-index', '--skip-worktree', 'scripts/release/config.js');
+  mustRefuse('a site built by changed release tools', repo, /hidden from git status/, {});
 });
 
 if (bugs.length) {
