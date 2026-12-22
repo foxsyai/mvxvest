@@ -207,14 +207,17 @@ else
   [ "${NODE_ENV:-production}" = production ] ||
     { echo "REFUSING: NODE_ENV=$NODE_ENV in this shell asks for a development build. Unset it first."; exit 1; }
   echo "Building for $NETWORK..."
-  if [ "${UNSANDBOXED:-}" = 1 ]; then
-    echo "WARNING: UNSANDBOXED=1: the packages' code runs in this shell and can read what you can, the deploy key too."
+  if [ -n "${UNSANDBOXED:-}" ]; then
+    # Asked for by the commit it builds, so a value left in a shell's settings builds nothing here.
+    [ "$UNSANDBOXED" = "${COMMIT:0:7}" ] ||
+      { echo "REFUSING: UNSANDBOXED is $UNSANDBOXED, not this commit: UNSANDBOXED=${COMMIT:0:7} builds ${COMMIT:0:7} in this shell, on purpose."; exit 1; }
+    echo "WARNING: UNSANDBOXED=${COMMIT:0:7}: the packages' code runs in this shell and can read what you can, the deploy key too."
     pnpm -s "copy-$NETWORK-config"
     pnpm -s exec jest --bail=0 --silent
     pnpm "build-$NETWORK"
   else
     node "$HERE/../scripts/release/release.mjs" site "$NETWORK" --commit "$COMMIT" --out "$HERE/build" ||
-      { echo "REFUSING: the tests or the build did not pass in the sandbox (above). On a machine that cannot make one, UNSANDBOXED=1 builds in this shell, on purpose."; exit 1; }
+      { echo "REFUSING: the tests or the build did not pass in the sandbox (above). On a machine that cannot make one, UNSANDBOXED=${COMMIT:0:7} builds ${COMMIT:0:7} in this shell, on purpose."; exit 1; }
   fi
   BUILD=build
   [ "$NETWORK" != mainnet ] ||

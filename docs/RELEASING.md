@@ -226,7 +226,7 @@ wins: a release that only a key it does not name signed fails.
 | `release.mjs build` | a key in the clear; no `--ci`; a tag that is missing or not on origin/main; a `package.json` with another version; a commit with no `release-key.pub`; a key that is not in it; a previous release that is not valid, not an ancestor or not older; an output folder inside the repository or not empty; a machine where `unshare -Urnmpif` (the sandbox) does not work; a failed test, audit or check; CI's list differing from its own; `--skip-tests` and `--skip-audit` unless the build is `--unsigned` |
 | `release.mjs sign` | a passphrase not typed on a terminal; a folder whose files are not the manifest's; signatures already there that do not hold; a first signature without `--ci` or with another hash; a key that signed already; a key not in `release-key.pub` at the release's commit |
 | `deploy.sh --release` | a changed byte, a missing or extra file or a link in the folder; a release of another commit; a signature by a key that `release-key.pub` does not hold; a `release.json` changed after signing; changes in `scripts/release/` or `release-key.pub` not committed; testnet |
-| `deploy.sh` without `--release` | a failed test or build; a link in the build; a machine where the sandbox does not work, unless `UNSANDBOXED=1`; changes in `scripts/release/` or `release-key.pub` not committed |
+| `deploy.sh` without `--release` | a failed test or build; a link in the build; a machine where the sandbox does not work, unless `UNSANDBOXED=<commit>` (its first 7 characters); changes in `scripts/release/` or `release-key.pub` not committed |
 | `verify.mjs` | an unknown field, a path with `..` or a `release.json` not in its one canonical form |
 
 The tests in `scripts/release/tests/` make each of these happen with tampered sites, chains, manifests and
@@ -279,7 +279,7 @@ next failure opens a new one.
   build takes a few minutes.
 - **When there is no time for a release,** a plain `./deploy.sh mainnet` still works and says that it is
   not a signed release. It tests and builds in the release's sandbox, so it needs the same Linux; on another
-  machine `UNSANDBOXED=1` builds in your shell, where the packages' code can read the deploy key. From then on the check fails for mvxvest.io. Say so publicly at once, in a pinned
+  machine `UNSANDBOXED=<commit>` builds in your shell, where the packages' code can read the deploy key. From then on the check fails for mvxvest.io. Say so publicly at once, in a pinned
   issue and on the project's channels: what was shipped, why it is not signed and when the release
   follows. Then make the release.
 - **A rollback is a new release** of the good code, with a higher version: revert on main, then tag,

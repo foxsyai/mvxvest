@@ -60,7 +60,7 @@ The owner takes mvxsafe's flow as the standard for FOXSY's public repositories.
   - a package that is new to a lockfile may bring in, or use, an old version: `pnpm audit` in CI and in `deploy.sh` says when it is a known bad one;
   - an action that hangs only while GitHub cleans up after it, past the limits of its steps, is cancelled without an issue: the checks run again the next day;
   - new pnpm settings must be added to the lockfile gate's list by hand: until then it refuses them;
-  - the sandbox needs a Linux that lets an ordinary user create namespaces. Elsewhere a release cannot be built and a plain deploy needs `UNSANDBOXED=1`.
+  - the sandbox needs a Linux that lets an ordinary user create namespaces. Elsewhere a release cannot be built and a plain deploy needs `UNSANDBOXED=<commit>`.
 
 ## From the sixth audit
 
