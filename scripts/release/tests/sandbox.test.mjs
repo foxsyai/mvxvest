@@ -34,10 +34,16 @@ describe('the sandbox of the release build', { skip }, () => {
     home = mkdtempSync(join(homedir(), '.mvxvest-sandbox-test-'));
     writeFileSync(join(home, 'key.pem'), 'a stand-in key\n');
   });
-  after(() => {
-    rmSync(work, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  });
+  const cleanUp = () => {
+    for (const folder of [work, home]) if (folder) rmSync(folder, { recursive: true, force: true });
+  };
+  after(cleanUp);
+  // Interrupted, `after` does not run, and one of the folders is in the user's home.
+  const interrupted = () => {
+    cleanUp();
+    process.exit(130);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, interrupted);
 
   const run = (script, input) => {
     const [file, args] = sandboxed('bash', ['-c', script], { root: join(work, 'root'), ro: [join(work, 'src')], rw: [join(work, 'dapp')] });

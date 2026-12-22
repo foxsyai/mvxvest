@@ -257,13 +257,16 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           node --test scripts/release/tests/sandbox.test.mjs
-      - name: The real nginx follows no link out of a site
+      - name: The real nginx follows no link out of a site and opens only the release's documents
         working-directory: .
         env:
           NGINX_TEST_REQUIRED: '1'
         run: |
-          docker pull --quiet nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de # 1.29-alpine
+          # Docker Hub, or the same bytes from Amazon's public registry when it does not answer. 1.29-alpine.
+          timeout -k 5 2m docker pull --quiet nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de ||
+            timeout -k 5 2m docker pull --quiet public.ecr.aws/docker/library/nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
           python3 scripts/ci/nginx_symlinks_test.py
+          python3 scripts/ci/nginx_documents_test.py
       # The sixth audit's: the runbook, report-ci for a fork, the daily dependency audit, what steers the review, the
       # nginx file after a written web root; and the docs the funds auditor asked for. The review workflow as
       # mvxsafe's: its runs, its clean-up and hand check, the discussion and the diff the reviewer reads. Every

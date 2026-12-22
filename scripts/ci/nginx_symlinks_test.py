@@ -21,7 +21,16 @@ import unittest
 from pathlib import Path
 
 CONF = (Path(__file__).resolve().parents[2] / "scripts/server/nginx-mvxvest.io.conf").read_text()
-IMAGE = "nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de"  # 1.29-alpine
+# 1.29-alpine. Docker's official images are on Amazon's public registry too: the digest makes them the same bytes.
+IMAGES = [f"{name}@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de"
+          for name in ("nginx", "public.ecr.aws/docker/library/nginx")]
+
+
+def present(image):
+    return bool(shutil.which("docker")) and subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
+
+
+IMAGE = next(filter(present, IMAGES), IMAGES[0])
 HOSTS = ("mvxvest.io", "devnet.mvxvest.io")
 
 # In the container: the toy sites, then nginx, then one line per request read from the list below.
@@ -75,9 +84,7 @@ def answers(asked, moved=False):
 
 
 def ready():
-    if not shutil.which("docker"):
-        return False
-    return subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0
+    return present(IMAGE)
 
 
 @unittest.skipUnless(ready() or os.environ.get("NGINX_TEST_REQUIRED") == "1", f"needs docker and {IMAGE}")
