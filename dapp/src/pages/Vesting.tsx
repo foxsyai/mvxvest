@@ -22,7 +22,11 @@ import { ScheduleChart } from 'components/vesting/Chart';
 import { CreatorLabel } from 'components/vesting/CreatorLabel';
 import { PayoutGate } from 'components/vesting/PayoutCheck';
 import { ReleaseTable } from 'components/vesting/ReleaseTable';
-import { IssuerPowers, ShortfallNotice } from 'components/vesting/TokenTrust';
+import {
+  IssuerPowers,
+  IssuerUnread,
+  ShortfallNotice
+} from 'components/vesting/TokenTrust';
 import { contractAddress } from 'config';
 import {
   useAsync,
@@ -579,13 +583,7 @@ const VestingView = () => {
           </Notice>
         )}
         {token.known && <IssuerPowers token={token} />}
-        {token.outdated && (
-          <Notice tone='warn'>
-            It could not be checked what the issuer of {token.ticker} has done
-            to it since this page last read it: the network did not answer. A
-            pause or a transfer role set since then does not show here.
-          </Notice>
-        )}
+        <IssuerUnread token={token} />
         {(canClaim || holdsCancel) && !action && (
           <div className='flex flex-wrap gap-2'>
             {canClaim && <Button onClick={() => start('claim')}>Claim</Button>}
@@ -634,6 +632,7 @@ const VestingView = () => {
                 }
                 build={buildClaim}
                 {...signing.panel(address, 1)}
+                maySign={payout.recent}
                 onClose={close}
                 onFinished={() => data.reload()}
               />
@@ -677,6 +676,7 @@ const VestingView = () => {
                 }
                 build={buildCancel}
                 {...signing.panel(address, 1)}
+                maySign={payout.recent}
                 onClose={close}
                 onFinished={() => data.reload()}
               />

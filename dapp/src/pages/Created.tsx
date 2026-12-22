@@ -233,6 +233,7 @@ export const Created = () => {
             }
             build={build}
             {...signing.panel(address, 1)}
+            maySign={payout.recent}
             onClose={() => {
               signing.clear();
               setCancelling(null);

@@ -163,6 +163,7 @@ export const Mine = () => {
       }
       build={build}
       {...signing.panel(address, transactions)}
+      maySign={payout.recent}
       refusalHelp={(problems) => (
         <BlockingKeys
           problems={problems}

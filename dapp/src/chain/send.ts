@@ -492,9 +492,7 @@ interface Built {
  * What a transaction asks, copied before the wallet sees it: a provider gets
  * the Transaction objects themselves, and one that changed them in place would
  * make its answer equal to them (eighth audit, open point 4). The nonce is
- * not here: sdk-dapp sets it inside the signing call, so send() reads it from
- * the same objects after the call, and a wallet that moved it in place is not
- * caught (docs/BACKLOG.md, the eighth audit).
+ * not here: sdk-dapp sets it inside the signing call (noncesSet).
  */
 interface Asked {
   sender: string;
@@ -511,6 +509,67 @@ const askedOf = (transaction: Transaction): Asked => ({
   data: Uint8Array.from(transaction.data),
   chainID: String(transaction.chainID)
 });
+
+/**
+ * The nonces the wallet is asked to sign. sdk-dapp sets each one inside the
+ * signing call, on the objects it then hands to the wallet, so neither before
+ * the call nor after it are they to be read there: the first value set is
+ * sdk-dapp's (computeNonces), any later one the wallet's (eighth audit,
+ * backlog). `done` leaves plain objects with sdk-dapp's nonces.
+ */
+const noncesSet = (transactions: Transaction[]) => {
+  const first: (bigint | undefined)[] = transactions.map(() => undefined);
+  const built = transactions.map(({ nonce }) => BigInt(nonce));
+  const nonces = () => built.map((nonce, index) => first[index] ?? nonce);
+  transactions.forEach((transaction, index) => {
+    let now = transaction.nonce;
+    Object.defineProperty(transaction, 'nonce', {
+      configurable: true,
+      enumerable: true,
+      get: () => now,
+      set: (value: bigint) => {
+        first[index] ??= BigInt(value);
+        now = value;
+      }
+    });
+  });
+  return {
+    nonces,
+    // An object the wallet froze, or whose nonce it locked, keeps what it has:
+    // none of them is read again, and a throw here would hide the wallet's
+    // answer and keep sdk-dapp's stored nonce where that answer moved it (the
+    // review of the follow-up).
+    done: () =>
+      nonces().forEach((value, index) => {
+        try {
+          Object.defineProperty(transactions[index], 'nonce', {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value
+          });
+        } catch {
+          // left as the wallet left it
+        }
+      })
+  };
+};
+
+/**
+ * The wallet's answer, copied when it comes: it is checked and then posted one
+ * by one, while the wallet still holds its own objects. Null for one that
+ * cannot be read.
+ */
+const copied = (answer: unknown[]): (Transaction | null)[] =>
+  answer.map((transaction) => {
+    try {
+      return Transaction.newFromPlainObject(
+        (transaction as Transaction).toPlainObject()
+      );
+    } catch {
+      return null;
+    }
+  });
 
 /**
  * What the wallet's answer changed in what was asked, in words; null when
@@ -588,12 +647,14 @@ export const send = async (
   const gasLimits = transactions.map(({ gasLimit }) => BigInt(gasLimit));
   const gasPrices = transactions.map(({ gasPrice }) => BigInt(gasPrice));
   const asked = transactions.map(askedOf);
-  const signed = (await provider.signTransactions(transactions)) ?? [];
-  // sdk-dapp set the nonces on these before the wallet saw them
-  // (computeNonces): they are the ones the wallet was asked to sign. Unlike
-  // `asked`, they are read after the call, from the objects the wallet held:
-  // the one field a change in place would still hide (see Asked).
-  const nonces = transactions.map(({ nonce }) => BigInt(nonce));
+  const watched = noncesSet(transactions);
+  let signed: (Transaction | null)[];
+  try {
+    signed = copied((await provider.signTransactions(transactions)) ?? []);
+  } finally {
+    watched.done();
+  }
+  const nonces = watched.nonces();
   // sdk-dapp hands back an empty list when a guarded account's web wallet
   // could not co-sign: nothing was signed, so nothing can have been sent
   // (main audit D3).
@@ -607,7 +668,7 @@ export const send = async (
   if (changed) {
     // sdk-dapp moved its stored nonce forward when the wallet signed; none
     // of them was sent.
-    setAccountNonce(Number(transactions[0].nonce));
+    setAccountNonce(Number(nonces[0]));
     throw new Error(`the wallet handed back ${changed}, so nothing was sent`);
   }
   const sent: any[] = [];
@@ -615,7 +676,7 @@ export const send = async (
   let stopped: Sent['stopped'];
   for (const [index, transaction] of signed.entries()) {
     try {
-      const one = await sendOne(manager, transaction);
+      const one = await sendOne(manager, transaction as Transaction);
       sent.push(one.entry);
       if (one.unconfirmed) {
         unconfirmed.push(one.entry.hash);
@@ -632,21 +693,21 @@ export const send = async (
     } catch (failure) {
       // sdk-dapp moved its stored nonce forward when the wallet signed; the
       // ones not sent did not use theirs (mvxsafe tx audit TX-08).
-      setAccountNonce(Number(transactions[index].nonce));
+      setAccountNonce(Number(nonces[index]));
       if (sent.length === 0) throw failure;
       stopped = { at: index, reason: reasonOf(failure) };
       break;
     }
   }
   if (stopped && unconfirmed.length > 0)
-    setAccountNonce(Number(transactions[stopped.at].nonce));
+    setAccountNonce(Number(nonces[stopped.at]));
   const hashes: string[] = sent
     .map((transaction: any) => transaction?.hash ?? '')
     .filter(Boolean);
   const touched = new Set<string>();
-  for (const transaction of transactions) {
-    touched.add(transaction.sender.toBech32());
-    touched.add(transaction.receiver.toBech32());
+  for (const { sender, receiver } of asked) {
+    touched.add(sender);
+    touched.add(receiver);
   }
   const settled = () => {
     for (const address of touched) forget(address);
@@ -673,11 +734,12 @@ export const send = async (
   // about six seconds, a cross-shard result a little longer.
   setTimeout(settled, 8_000);
   setTimeout(settled, 18_000);
-  const lastSent = transactions[(stopped?.at ?? transactions.length) - 1];
+  // From what sdk-dapp set, not from objects the wallet still holds.
+  const last = (stopped?.at ?? transactions.length) - 1;
   return {
     hashes,
     stopped,
     ...(unconfirmed.length > 0 ? { unconfirmed } : {}),
-    nextNonce: (lastSent?.nonce ?? 0n) + 1n
+    nextNonce: (nonces[last] ?? 0n) + 1n
   };
 };
