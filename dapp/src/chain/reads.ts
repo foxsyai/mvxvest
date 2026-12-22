@@ -595,16 +595,38 @@ export interface RefusedPayout {
 /**
  * The newest refused payouts of `wallet`. Its tokens never came and a key may
  * have gone with them or been burned, so nothing in My vestings shows them, and
- * only this read still can. Only the wallet's own failed transactions are read,
- * which nobody else can add to. Where a key that came back is now is read too:
- * the owners may have returned it.
+ * only this read still can. Only what the wallet sent is read (`sender`): the
+ * account's list also holds what others send it, and a failed transfer that
+ * names claim would be listed with the claims (eighth audit, open point 3).
+ * Failures the contract never booked are skipped and the next page is read, up
+ * to REFUSED_PAGES pages. Where a key that came back is now is read too: the
+ * owners may have returned it.
  */
+export const REFUSED_PAGES = 8;
+
 export const refusedPayouts = async (
   wallet: string
 ): Promise<RefusedPayout[]> => {
-  const list = await api<any[]>(
-    `/accounts/${wallet}/transactions?function=claim,cancel&status=fail&size=25&withScResults=true&withLogs=true`
-  );
+  const size = 25;
+  const list: any[] = [];
+  // A failure that lands between two reads moves the pages by one: what ended
+  // one page starts the next. Each transaction is kept once.
+  const seen = new Set<string>();
+  for (let page = 0; page < REFUSED_PAGES; page++) {
+    const batch = await api<any[]>(
+      `/accounts/${wallet}/transactions?sender=${wallet}&function=claim,cancel&status=fail&size=${size}&from=${page * size}&withScResults=true&withLogs=true`
+    );
+    for (const tx of batch) {
+      if (tx?.sender !== wallet || seen.has(tx.txHash)) continue;
+      seen.add(tx.txHash);
+      list.push(tx);
+    }
+    const booked = list.filter((tx) => {
+      const kind = bookedIn(tx);
+      return kind === 'claimed' || kind === 'cancelled';
+    }).length;
+    if (batch.length < size || booked >= size) break;
+  }
   const refused: RefusedPayout[] = [];
   for (const tx of list) {
     const kind = bookedIn(tx);
