@@ -105,7 +105,7 @@ const filesOf = (dir, at = '') =>
 /**
  * Runs deploy.sh devnet. `meanwhile` is a shell line that runs once, when the script first calls pnpm: every gate
  * on the tree has passed by then, and the build has not started. `afterBuild` runs after a build in this shell
- * (UNSANDBOXED=1); with `noSandbox` the machine cannot make one.
+ * (UNSANDBOXED=<the commit>); with `noSandbox` the machine cannot make one.
  */
 function runDeploy(repo, { meanwhile = '', afterBuild = '', noSandbox = false, env = {} } = {}) {
   const { work, tmp } = repo;
@@ -245,7 +245,7 @@ const mustRefuse = (what, repo, why, options) => {
   if (r.uploaded) bugs.push(`(A8-PLAIN) ${what} was uploaded`);
   else if (r.status === 0 || !r.said.some((l) => why.test(l))) bugs.push(`(A8-PLAIN) ${what} was not refused for that: exit ${r.status}`);
 };
-withRepo('A8-PLAIN', '(A8-PLAIN a) a machine that cannot make a sandbox, and nobody said UNSANDBOXED=1', {}, (repo) =>
+withRepo('A8-PLAIN', '(A8-PLAIN a) a machine that cannot make a sandbox, and no UNSANDBOXED', {}, (repo) =>
   mustRefuse('a build in the shell nobody asked for', repo, /in the sandbox/, { noSandbox: true }));
 withRepo('A8-PLAIN', '(A8-PLAIN b) UNSANDBOXED=<the commit> and a build that holds a symbolic link', {}, (repo) =>
   mustRefuse('a link in a build made in the shell', repo, /neither files nor folders/, {
@@ -255,6 +255,11 @@ withRepo('A8-PLAIN', '(A8-PLAIN b) UNSANDBOXED=<the commit> and a build that hol
 // in a shell's settings builds nothing there.
 withRepo('A8-PLAIN', '(A8-PLAIN d) UNSANDBOXED=1, which names no commit', {}, (repo) =>
   mustRefuse('a build in the shell asked for by no commit', repo, /UNSANDBOXED is 1, not this commit/, { noSandbox: true, env: { UNSANDBOXED: '1' } }));
+// The review of these repairs: a build in the shell is held to the nginx file's types as the sandboxed one is.
+withRepo('A8-PLAIN', '(A8-PLAIN f) UNSANDBOXED=<the commit> and a build file the server would send as a download', {}, (repo) =>
+  mustRefuse('a file of a kind the nginx file does not name, built in the shell', repo, /worker-a\.mjs.*as a download/, {
+    noSandbox: true, env: { UNSANDBOXED: repo.tip.slice(0, 7) }, afterBuild: 'echo x > build/assets/worker-a.mjs'
+  }));
 withRepo('A8-PLAIN', '(A8-PLAIN e) UNSANDBOXED=<the commit> on a machine that cannot make a sandbox', {}, (repo) => {
   const r = runDeploy(repo, { noSandbox: true, env: { UNSANDBOXED: repo.tip.slice(0, 7) } });
   say(r);
