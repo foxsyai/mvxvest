@@ -613,9 +613,14 @@ export const refusedPayouts = async (
   // one page starts the next. Each transaction is kept once.
   const seen = new Set<string>();
   for (let page = 0; page < REFUSED_PAGES; page++) {
-    const batch = await api<any[]>(
-      `/accounts/${wallet}/transactions?sender=${wallet}&function=claim,cancel&status=fail&size=${size}&from=${page * size}&withScResults=true&withLogs=true`
-    );
+    const path = `/accounts/${wallet}/transactions?sender=${wallet}&function=claim,cancel&status=fail&size=${size}&from=${page * size}&withScResults=true&withLogs=true`;
+    // A later page is never older than the one before it: taken from the cache,
+    // it would miss what a new failure has pushed onto it since.
+    if (page > 0)
+      window.dispatchEvent(
+        new CustomEvent('mvxvest:stale', { detail: [path] })
+      );
+    const batch = await api<any[]>(path);
     for (const tx of batch) {
       if (tx?.sender !== wallet || seen.has(tx.txHash)) continue;
       seen.add(tx.txHash);
