@@ -229,3 +229,19 @@ describe('a token of thousands of vestings', () => {
     expect(mockChain.olderReads).toBe(olderReads);
   });
 });
+
+// The review of the follow-up: past REREAD_AT_MOST listed vestings the list and
+// the totals beside it stay as first read while the deficit and the issuer's
+// powers are read again, and the page did not say so.
+describe('a page whose list is not read again', () => {
+  it('says so', async () => {
+    mockChain.count = 2_500;
+    await open();
+    expect(page()).toMatch(/not read again while the page stays open/);
+  });
+
+  it('a page whose list is read again does not (control)', async () => {
+    await open();
+    expect(page()).not.toMatch(/not read again while the page stays open/);
+  });
+});
