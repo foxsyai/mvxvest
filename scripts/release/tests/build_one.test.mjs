@@ -192,6 +192,39 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     assert.match(run.all, /The tests under the devnet config failed/);
   });
 
+  // pnpm's own installer and pnpm/action-setup (CI) put pnpm on PATH as a shell file that runs its code from a folder
+  // beside it: by its full path (as on CI) or by its own folder ($basedir, as pnpm writes these files). The sandbox
+  // showed the shell file alone, so pnpm could not start in there (the review of the follow-up, CI of #51).
+  for (const [how, target] of [
+    ['by its full path', (home) => join(home, 'global', 'v11', 'abc', 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')],
+    ['beside it ($basedir)', () => '$basedir/../global/v11/abc/node_modules/pnpm/bin/pnpm.cjs']
+  ]) {
+    it(`builds with a pnpm that is a shell file running its code ${how}`, () => {
+      jest('exit 0');
+      vite();
+      const home = join(work, `pnpm-home-${how.length}`);
+      const code = join(home, 'global', 'v11', 'abc', 'node_modules', 'pnpm');
+      mkdirSync(join(code, 'bin'), { recursive: true });
+      mkdirSync(join(home, 'bin'));
+      writeFileSync(join(code, 'package.json'), JSON.stringify({ name: 'pnpm', version: '11.0.0' }));
+      // A stand-in that runs `pnpm -s exec <bin> ...`, all the plain build asks of pnpm.
+      writeFileSync(join(code, 'bin', 'pnpm.cjs'), `const args = process.argv.slice(2).filter((a) => a !== '-s');
+if (args[0] !== 'exec') { console.error('the stand-in pnpm runs exec only'); process.exit(2); }
+const run = require('child_process').spawnSync('node_modules/.bin/' + args[1], args.slice(2), { stdio: 'inherit' });
+process.exit(run.status ?? 1);
+`);
+      writeFileSync(join(home, 'bin', 'pnpm'), `#!/bin/sh
+basedir=$(dirname "$(echo "$0" | sed -e 's,\\\\,/,g')")
+exec node "${target(home)}" "$@"
+`);
+      chmodSync(join(home, 'bin', 'pnpm'), 0o755);
+      rmSync(out(), { recursive: true, force: true });
+      const run = site({ PATH: `${join(home, 'bin')}:${process.env.PATH}` });
+      assert.equal(run.code, 0, run.all);
+      assert.equal(readFileSync(join(out(), 'version.txt'), 'utf8'), `${commit} devnet\n`);
+    });
+  }
+
   it('refuses on a machine that cannot make a sandbox', () => {
     const bin = join(work, 'no-namespaces');
     mkdirSync(bin);
