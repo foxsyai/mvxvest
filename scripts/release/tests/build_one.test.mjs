@@ -31,6 +31,9 @@ it('runs what package.json builds a site with, step by step', () => {
   for (const step of ['./src/config/config.${network}.ts', "'exec', 'jest'", "tsc', '--noEmit'", "vite.js', 'build'"]) assert.ok(steps.includes(step), step);
 });
 
+// What an earlier build's version.txt says: its commit and its network.
+const EARLIER = `${'e'.repeat(40)} devnet\n`;
+
 const VITE = (repo, secret, planted, link) => `
 const fs = require('fs');
 const path = require('path');
@@ -113,7 +116,7 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     vite();
     mkdirSync(out(), { recursive: true });
     writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
-    writeFileSync(join(out(), 'version.txt'), 'an earlier build\n');
+    writeFileSync(join(out(), 'version.txt'), EARLIER);
     const run = site();
     assert.equal(run.code, 0, run.all);
     assert.equal(readFileSync(join(out(), 'version.txt'), 'utf8'), `${commit} devnet\n`);
@@ -160,7 +163,7 @@ describe('one site built for a deploy that is no release', { skip }, () => {
       rmSync(out(), { recursive: true, force: true });
       mkdirSync(out());
       writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
-      writeFileSync(join(out(), 'version.txt'), 'an earlier build\n');
+      writeFileSync(join(out(), 'version.txt'), EARLIER);
       const run = site();
       assert.equal(run.code, 1, run.all);
       assert.match(run.all, said);
@@ -178,9 +181,23 @@ describe('one site built for a deploy that is no release', { skip }, () => {
     writeFileSync(join(out(), 'notes.txt'), 'of the user');
     const run = site();
     assert.equal(run.code, 1, run.all);
-    assert.match(run.all, /REFUSING: .*dapp\/build holds no version\.txt/);
+    assert.match(run.all, /REFUSING: .*dapp\/build holds no version\.txt of a build/);
     assert.doesNotMatch(run.all, /The tests under/);
     assert.deepEqual(readdirSync(out()), ['notes.txt']);
+    rmSync(out(), { recursive: true, force: true });
+  });
+
+  it('leaves a folder whose version.txt is not that of a build as it is', () => {
+    jest('exit 0');
+    vite();
+    rmSync(out(), { recursive: true, force: true });
+    mkdirSync(out());
+    writeFileSync(join(out(), 'notes.txt'), 'of the user');
+    writeFileSync(join(out(), 'version.txt'), 'version 3 of my notes\n');
+    const run = site();
+    assert.equal(run.code, 1, run.all);
+    assert.match(run.all, /REFUSING: .*dapp\/build holds no version\.txt of a build/);
+    assert.deepEqual(readdirSync(out()).sort(), ['notes.txt', 'version.txt']);
     rmSync(out(), { recursive: true, force: true });
   });
 
