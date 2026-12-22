@@ -89,8 +89,8 @@ export const cacheOfExpires = (value) => {
 // change what a host answers without the release saying so: refused (eighth audit, open point 8).
 const KNOWN = {
   file: ['server'],
-  server: ['listen', 'server_name', 'root', 'index', 'add_header', 'return', 'location', 'disable_symlinks', 'ssl_certificate', 'ssl_certificate_key', 'ssl_dhparam', 'include'],
-  location: ['expires', 'try_files', 'access_log', 'root', 'return']
+  server: ['listen', 'server_name', 'root', 'index', 'add_header', 'return', 'location', 'disable_symlinks', 'types', 'default_type', 'ssl_certificate', 'ssl_certificate_key', 'ssl_dhparam', 'include'],
+  location: ['expires', 'try_files', 'access_log', 'root', 'return', 'types', 'default_type']
 };
 // The certificate tool's TLS settings: no header, no path.
 const INCLUDES = ['/etc/letsencrypt/options-ssl-nginx.conf'];
