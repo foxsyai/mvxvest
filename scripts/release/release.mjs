@@ -22,6 +22,14 @@
 //       every file of <folder>/devnet and <folder>/mainnet with its sha256, then the
 //       sha256 of that list: what CI prints for every commit of main.
 //
+//   node scripts/release/release.mjs facts <network>
+//       the contract, its code hashes, the key collections and the owner that the network's config
+//       names: what deploy.sh and CI compare with the chain.
+//
+//   node scripts/release/release.mjs site <network> --commit <sha> --out <folder>
+//       one site, tested and built in the same sandbox with the packages of this working copy, for a
+//       deploy that is no release. deploy.sh runs it.
+//
 //   node scripts/release/release.mjs anchor <erd1 wallet> [--network devnet]
 //       prints the proposal a board member sends so that the owners' multisig
 //       names the keys of release-key.pub on chain (the trust root). It sends and
@@ -37,6 +45,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -309,13 +318,14 @@ const scrubbedEnv = (work) => ({
  * named, no process but its own. It reads nothing and writes to a pipe, so it never holds the terminal that is
  * asked for the passphrase after the build. Returns [file, arguments].
  */
-export const sandboxed = (command, args, { root, ro, rw }) => [
+export const sandboxed = (command, args, { root, ro, rw, empty = [] }) => [
   'bash',
   [
     '-o', 'pipefail', '-c', '"$@" </dev/null 2>&1 | cat', 'sandbox',
     'unshare', '-Urnmpif', '--kill-child', 'bash', join(HERE, 'sandbox.sh'), root,
     ...ro.flatMap((path) => ['--ro', path]),
     ...rw.flatMap((path) => ['--rw', path]),
+    ...empty.flatMap((path) => ['--empty', path]),
     '--', command, ...args
   ]
 ];
@@ -356,6 +366,59 @@ const checkBuild = (dir, commit, network) => {
   const compiled = /environment=[A-Za-z0-9_$]+\.(mainnet|devnet|testnet)/.exec(code)?.[1];
   if (compiled !== network) throw new Error(`the ${network} build was compiled for ${compiled ?? 'nothing recognisable'}`);
   if (!code.includes('Minified React error')) throw new Error(`the ${network} build is a development build`);
+};
+
+/**
+ * One site of `commit`, built and tested in the sandbox for a deploy that is no release (deploy.sh, the incident
+ * path): it ran the packages' code in the maintainer's shell, where the deploy key is at hand (eighth audit,
+ * backlog). The source is a fresh clone, so nothing that code writes reaches the working copy; the packages are
+ * the working copy's own, which deploy.sh has just installed and checked, shown read only. The build is looked at
+ * once every process of the sandbox has ended, and only then copied to `out`.
+ */
+const buildOne = (network, { commit, out }) => {
+  if (spawnSync('unshare', ['-Urnmpif', 'true'], { stdio: 'ignore' }).status !== 0) {
+    throw new Error('unshare -Urnmpif does not work here: this machine cannot build apart from your files and keys');
+  }
+  const packages = realpathSync(join(REPO, 'dapp', 'node_modules'));
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-build-')));
+  const cleanUp = () => rmSync(work, { recursive: true, force: true });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => {
+    cleanUp();
+    process.exit(130);
+  });
+  try {
+    const own = ['home', 'tmp', 'cache', 'config', 'jest'].map((folder) => join(work, folder));
+    for (const folder of [...own, join(work, 'root')]) mkdirSync(folder);
+    const src = join(work, 'src');
+    const dapp = join(src, 'dapp');
+    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '-q', '--no-hardlinks', '--no-checkout', REPO, src], { stdio: 'inherit' });
+    git(src, ['checkout', '-q', '--detach', commit]);
+    if (git(src, ['rev-parse', 'HEAD']) !== commit) throw new Error(`the fresh clone is not at ${commit}`);
+    symlinkSync(packages, join(dapp, 'node_modules'));
+    // Vite writes its bundled config in the first and reads it back, a test builds the site in the second: empty
+    // folders in there, so the working copy's stay as they are.
+    const empty = ['.vite-temp', '.cache'].map((folder) => join(packages, folder));
+    for (const folder of empty) mkdirSync(folder, { recursive: true });
+    const bin = join(work, 'bin');
+    const tools = [...toolPaths(bin), ...[corepackHome()].filter((path) => existsSync(path))];
+    const env = { ...scrubbedEnv(work), PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` };
+    const sandbox = { root: join(work, 'root'), ro: [...tools, packages, src], rw: [...own, dapp], empty };
+    const run = (title, command, args) => step(title, command, args, { cwd: dapp, env, sandbox });
+    // The steps of package.json's build-<network>, one by one (scripts/release/tests/build_one.test.mjs compares).
+    run(`${network} config`, 'cp', [`./src/config/config.${network}.ts`, './src/config/index.ts']);
+    run(`The tests under the ${network} config`, 'pnpm', ['-s', 'exec', 'jest', '--bail=0', '--silent', `--cacheDirectory=${join(work, 'jest')}`]);
+    run('Types', 'node', ['node_modules/typescript/bin/tsc', '--noEmit']);
+    run(`Build ${network}`, 'node', ['node_modules/vite/bin/vite.js', 'build']);
+    const built = join(dapp, 'build');
+    // A link there would name a file of this machine: hashTree refuses one inside, this one for the folder itself.
+    if (!lstatSync(built).isDirectory()) throw new Error('the build is no folder');
+    hashTree(built);
+    checkBuild(built, commit, network);
+    rmSync(out, { recursive: true, force: true });
+    cpSync(built, out, { recursive: true });
+  } finally {
+    cleanUp();
+  }
 };
 
 /** The previous release, checked; null for the first. */
@@ -678,6 +741,8 @@ const main = async () => {
     });
   } else if (command === 'sign' && rest[0] && !rest[0].startsWith('--')) {
     await sign(rest[0], { key: option('--key'), repo: option('--repo'), ci: option('--ci') });
+  } else if (command === 'site' && NETWORK_ORDER.includes(rest[0]) && option('--commit') && option('--out')) {
+    buildOne(rest[0], { commit: option('--commit'), out: resolve(option('--out')) });
   } else if (command === 'facts' && NETWORK_ORDER.includes(rest[0]) && rest.length === 1) {
     console.log(JSON.stringify(configFacts(readFileSync(join(REPO, 'dapp', 'src', 'config', `config.${rest[0]}.ts`), 'utf8'), rest[0])));
   } else if (command === 'list' && rest[0]) {

@@ -201,9 +201,12 @@ jobs:
       # file written, a commit made and a tracked symbolic link while it runs (sixth audit, A6-OPS-05 and A6-OPS-06).
       # rsync, ssh and curl are stand-ins that only record, origin is a local copy and this job holds no key, so it
       # runs without the `unshare -rn` a laptop with a deploy key wants. It needs the node_modules installed above.
+      # The site it ships is built in the release's sandbox: for the setting, see "The sandbox of the release build".
       - name: deploy.sh ships only its own commit
         working-directory: .
-        run: node scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node scripts/ci/audit6_ops_A6-OPS-05_06_deploy_gates.mjs
 
   # The owner's tool, which proposes, signs and performs multisig actions (fifth audit, WEB-2). Its tests run it
   # against stand-ins for the network: no key and no network. They need only a contract address (a state file git
@@ -256,7 +259,7 @@ jobs:
           MVXVEST_SANDBOX_REQUIRED: '1'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          node --test scripts/release/tests/sandbox.test.mjs
+          node --test scripts/release/tests/sandbox.test.mjs scripts/release/tests/build_one.test.mjs
       - name: The real nginx follows no link out of a site and opens only the release's documents
         working-directory: .
         env:

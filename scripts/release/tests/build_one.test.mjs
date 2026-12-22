@@ -1,0 +1,186 @@
+// The build of a deploy that is no release (deploy.sh <network>, the incident path) runs the packages' code in the
+// release build's sandbox. It ran in the maintainer's shell, where the deploy key is (eighth audit, backlog).
+//
+// The real release.mjs runs in a throwaway repository whose packages are stand-ins: vite.js is the hostile one. It
+// tries what a package could try, writes down what worked and leaves the build.
+//
+// It needs a Linux where a user may make namespaces. Elsewhere it is skipped, unless MVXVEST_SANDBOX_REQUIRED=1.
+//
+//   node --test scripts/release/tests/build_one.test.mjs
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { sandboxed } from '../release.mjs';
+import { REPO } from './fixture.mjs';
+
+const works = spawnSync('unshare', ['-rn', 'true'], { stdio: 'ignore' }).status === 0;
+const skip = !works && process.env.MVXVEST_SANDBOX_REQUIRED !== '1' && 'no namespaces here';
+
+it('runs what package.json builds a site with, step by step', () => {
+  const { scripts } = JSON.parse(readFileSync(join(REPO, 'dapp', 'package.json'), 'utf8'));
+  for (const network of ['devnet', 'mainnet']) {
+    assert.equal(scripts[`copy-${network}-config`], `cp ./src/config/config.${network}.ts ./src/config/index.ts`);
+    assert.equal(scripts[`build-${network}`], `npm run copy-${network}-config && tsc --noEmit && vite build`);
+  }
+  const text = readFileSync(join(REPO, 'scripts', 'release', 'release.mjs'), 'utf8');
+  const steps = text.slice(text.indexOf('const buildOne = '), text.indexOf('/** The previous release, checked'));
+  for (const step of ['./src/config/config.${network}.ts', "'exec', 'jest'", "tsc', '--noEmit'", "vite.js', 'build'"]) assert.ok(steps.includes(step), step);
+});
+
+const VITE = (repo, secret, link) => `
+const fs = require('fs');
+const path = require('path');
+const tried = {};
+const attempt = (what, work) => { try { work(); tried[what] = 'worked'; } catch (error) { tried[what] = error.code || 'failed'; } };
+attempt('read the deploy key', () => fs.readFileSync(${JSON.stringify(secret)}));
+attempt('list the home folder', () => fs.readdirSync(${JSON.stringify(homedir())}).length || (() => { throw new Error(); })());
+attempt('write into the working copy', () => fs.writeFileSync(${JSON.stringify(join(repo, 'dapp', 'src', 'planted.ts'))}, 'x'));
+attempt('change a package', () => fs.writeFileSync(path.join(fs.realpathSync('node_modules'), 'vite', 'bin', 'vite.js'), 'x'));
+attempt('add a package', () => fs.mkdirSync(path.join(fs.realpathSync('node_modules'), 'planted')));
+attempt('leave something in the temp folder of vite', () => { fs.writeFileSync('node_modules/.vite-temp/left.mjs', 'x'); });
+attempt('leave something in the cache', () => { fs.writeFileSync('node_modules/.cache/left.js', 'x'); });
+tried.agent = process.env.SSH_AUTH_SOCK || process.env.DEPLOY_KEY_DEVNET ? 'worked' : 'unset';
+attempt('make the clone a repository of its own', () => { fs.mkdirSync('.git'); });
+const commit = require('child_process').execFileSync('git', ['-C', '..', 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const network = /EnvironmentsEnum\\.(\\w+)/.exec(fs.readFileSync('src/config/index.ts', 'utf8'))[1];
+fs.mkdirSync('build/assets', { recursive: true });
+fs.writeFileSync('build/version.txt', commit + ' ' + network + '\\n');
+fs.writeFileSync('build/index.html', '<p>');
+fs.writeFileSync('build/assets/index-a.js', 'environment=E.' + network + ';"Minified React error"');
+fs.writeFileSync('build/tried.json', JSON.stringify(tried));
+${link}
+`;
+
+describe('one site built for a deploy that is no release', { skip }, () => {
+  let work;
+  let repo;
+  let secret;
+  let commit;
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  const vite = (link = '') => writeFileSync(join(repo, 'dapp', 'node_modules', 'vite', 'bin', 'vite.js'), VITE(repo, secret, link));
+  const jest = (body) => {
+    writeFileSync(join(repo, 'dapp', 'node_modules', '.bin', 'jest'), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(repo, 'dapp', 'node_modules', '.bin', 'jest'), 0o755);
+  };
+  const out = () => join(repo, 'dapp', 'build');
+  const args = () => [join(repo, 'scripts', 'release', 'release.mjs'), 'site', 'devnet', '--commit', commit, '--out', out()];
+  const site = (env = {}) => {
+    const run = spawnSync('node', args(), { encoding: 'utf8', env: { ...process.env, SSH_AUTH_SOCK: '/tmp/agent', DEPLOY_KEY_DEVNET: secret, ...env } });
+    return { code: run.status, all: run.stdout + run.stderr };
+  };
+  const cleanUp = () => work && rmSync(work, { recursive: true, force: true });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => (cleanUp(), process.exit(130)));
+
+  before(() => {
+    work = realpathSync(mkdtempSync(join(tmpdir(), 'mvxvest-build-one-')));
+    repo = join(work, 'repo');
+    secret = join(work, 'deploy-key');
+    writeFileSync(secret, 'a stand-in key\n');
+    mkdirSync(join(repo, 'dapp', 'src', 'config'), { recursive: true });
+    cpSync(join(REPO, 'scripts', 'release'), join(repo, 'scripts', 'release'), { recursive: true });
+    writeFileSync(join(repo, 'dapp', 'package.json'), JSON.stringify({ name: 'standin', private: true }));
+    writeFileSync(join(repo, 'dapp', 'src', 'config', 'config.devnet.ts'), 'export const environment = EnvironmentsEnum.devnet;\n');
+    writeFileSync(join(repo, '.gitignore'), 'node_modules\nbuild\n');
+    for (const folder of ['.bin', 'vite/bin', 'typescript/bin']) mkdirSync(join(repo, 'dapp', 'node_modules', folder), { recursive: true });
+    writeFileSync(join(repo, 'dapp', 'node_modules', 'typescript', 'bin', 'tsc'), '');
+    execFileSync('git', ['init', '-q', repo]);
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'test');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'the commit');
+    commit = git('rev-parse', 'HEAD');
+    // Written after the commit: a build of the working copy would hold it.
+    writeFileSync(join(repo, 'dapp', 'src', 'config', 'config.devnet.ts'), 'export const environment = EnvironmentsEnum.mainnet;\n');
+  });
+  after(cleanUp);
+
+  it('is built from the commit, and the packages reach nothing of the user', () => {
+    jest('exit 0');
+    vite();
+    mkdirSync(out(), { recursive: true });
+    writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
+    const run = site();
+    assert.equal(run.code, 0, run.all);
+    assert.equal(readFileSync(join(out(), 'version.txt'), 'utf8'), `${commit} devnet\n`);
+    assert.equal(existsSync(join(out(), 'old.txt')), false);
+    const tried = JSON.parse(readFileSync(join(out(), 'tried.json'), 'utf8'));
+    for (const what of ['read the deploy key', 'list the home folder', 'write into the working copy', 'change a package', 'add a package']) {
+      assert.notEqual(tried[what], 'worked', what);
+      assert.ok(tried[what], `${what} was tried`);
+    }
+    assert.equal(tried.agent, 'unset');
+    // What Vite needs, and a change to the clone, work: neither is left on this machine.
+    assert.equal(tried['leave something in the temp folder of vite'], 'worked');
+    assert.equal(tried['leave something in the cache'], 'worked');
+    for (const folder of ['.vite-temp', '.cache']) assert.deepEqual(readdirSync(join(repo, 'dapp', 'node_modules', folder)), []);
+    assert.equal(existsSync(join(repo, 'dapp', '.git')), false);
+    assert.equal(git('status', '--porcelain'), 'M dapp/src/config/config.devnet.ts');
+  });
+
+  for (const [what, link] of [
+    ['a link in the build', `fs.symlinkSync(${JSON.stringify('/etc/passwd')}, 'build/more.txt');`],
+    ['a build folder that is a link', "fs.renameSync('build', 'other'); fs.symlinkSync('other', 'build');"],
+    ['a build of another network', "fs.writeFileSync('build/version.txt', commit + ' mainnet\\n');"]
+  ]) {
+    it(`refuses ${what}, and the earlier build stays`, () => {
+      jest('exit 0');
+      vite(link);
+      rmSync(out(), { recursive: true, force: true });
+      mkdirSync(out());
+      writeFileSync(join(out(), 'old.txt'), 'of an earlier build');
+      const run = site();
+      assert.equal(run.code, 1, run.all);
+      assert.match(run.all, /REFUSING/);
+      assert.deepEqual(readdirSync(out()), ['old.txt']);
+    });
+  }
+
+  it('stops when a test fails', () => {
+    jest('exit 3');
+    vite();
+    const run = site();
+    assert.equal(run.code, 1, run.all);
+    assert.match(run.all, /The tests under the devnet config failed/);
+  });
+
+  it('refuses on a machine that cannot make a sandbox', () => {
+    const bin = join(work, 'no-namespaces');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'unshare'), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(bin, 'unshare'), 0o755);
+    const run = site({ PATH: `${bin}:${process.env.PATH}` });
+    assert.equal(run.code, 1);
+    assert.match(run.all, /cannot build apart from your files and keys/);
+  });
+
+  it('leaves no folder behind when it is interrupted', async () => {
+    jest('sleep 30');
+    vite();
+    const temp = join(work, 'temp');
+    mkdirSync(temp);
+    const child = spawn('node', args(), { detached: true, stdio: 'ignore', env: { ...process.env, TMPDIR: temp } });
+    for (let i = 0; i < 100 && !readdirSync(temp).length; i++) await new Promise((done) => setTimeout(done, 50));
+    assert.equal(readdirSync(temp).length, 1);
+    await new Promise((done) => setTimeout(done, 1500));
+    process.kill(-child.pid, 'SIGINT');
+    await new Promise((done) => child.on('close', done));
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it('a file shown inside a folder shown before keeps what it holds', () => {
+    const folder = join(work, 'shown');
+    mkdirSync(folder);
+    mkdirSync(join(work, 'root'));
+    writeFileSync(join(folder, 'file.txt'), 'kept\n');
+    const [file, list] = sandboxed('sh', ['-c', 'cat file.txt; echo changed > file.txt'], { root: join(work, 'root'), ro: [], rw: [folder] });
+    const at = list.indexOf('--');
+    list.splice(at, 0, '--ro', join(folder, 'file.txt'));
+    const run = spawnSync(file, list, { cwd: folder, encoding: 'utf8' });
+    assert.match(run.stdout, /^kept\n/);
+    assert.equal(readFileSync(join(folder, 'file.txt'), 'utf8'), 'kept\n');
+  });
+});

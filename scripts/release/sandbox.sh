@@ -6,6 +6,7 @@
 #     <root>        an empty folder to build the new root on
 #     --ro <path>   shown at the same path, read only
 #     --rw <path>   shown at the same path, writable
+#     --empty <path>  an empty folder there, writable and gone afterwards; <path> must be in one that is shown
 #
 # The packages' code runs in the tests and in the build. `unshare -rn` took only the network from it: it read the
 # maintainer's files (the release key's file, SSH keys, tokens), could change them, and could leave a process behind
@@ -49,10 +50,15 @@ read_only() {
   fi
 }
 
-# Shows <path> in the new root: show <ro|rw> <path>
+# Shows <path> in the new root: show <ro|rw|empty> <path>
 show() {
   local path="$2"
-  if [ -d "$path" ]; then mkdir -p "$root$path"; else mkdir -p "$(dirname "$root$path")" && : >"$root$path"; fi
+  if [ "$1" = empty ]; then
+    mount -t tmpfs -o mode=755,nosuid,nodev tmpfs "$root$path"
+    return
+  fi
+  # What is there already is the file itself, seen through a folder shown before: writing would empty it.
+  if [ -d "$path" ]; then mkdir -p "$root$path"; elif [ ! -e "$root$path" ]; then mkdir -p "$(dirname "$root$path")" && : >"$root$path"; fi
   mount --rbind "$path" "$root$path"
   [ "$1" = rw ] || read_only "$root$path"
 }

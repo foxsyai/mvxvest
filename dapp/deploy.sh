@@ -84,10 +84,9 @@ fi
 # audit, the tests and the build take minutes. A file written or a commit made
 # in that time used to ship under this commit's name (sixth audit, A6-OPS-05).
 COMMIT="$(git rev-parse HEAD)"
-# A release is checked by the commit's own verifier and key file: they are held
-# to the commit like dapp/ is.
-GATED=(. :/scripts/server/nginx-mvxvest.io.conf)
-[ -z "$RELEASE" ] || GATED+=(:/scripts/release :/release-key.pub)
+# The release tools build the site, read its config's facts and check a release,
+# with the commit's key file: they are held to the commit like dapp/ is.
+GATED=(. :/scripts/server/nginx-mvxvest.io.conf :/scripts/release :/release-key.pub)
 tree_gates() {
   [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
     { echo "REFUSING: the commit changed while this script ran ($(git rev-parse --short HEAD), not ${COMMIT:0:7})."; exit 1; }
@@ -198,11 +197,24 @@ if [ -n "$RELEASE" ]; then
     { echo "REFUSING: the release in $RELEASE is not exactly the signed release of $COMMIT for $NETWORK (above)."; exit 1; }
   BUILD="$STAGE/site/$NETWORK"
 else
-  pnpm -s "copy-$NETWORK-config"
-  pnpm -s exec jest --bail=0 --silent
-
+  # The packages' code runs in the tests and in the build. In this shell it could
+  # read the deploy key, an SSH agent or the working copy: it runs in the release
+  # build's sandbox, on a fresh clone of the commit (eighth audit, backlog). That
+  # needs a Linux whose users can make namespaces; elsewhere only on purpose.
+  # The sandbox does not see this shell's NODE_ENV, but whoever set it expects
+  # another build than the one that would ship.
+  [ "${NODE_ENV:-production}" = production ] ||
+    { echo "REFUSING: NODE_ENV=$NODE_ENV in this shell asks for a development build. Unset it first."; exit 1; }
   echo "Building for $NETWORK..."
-  pnpm "build-$NETWORK"
+  if [ "${UNSANDBOXED:-}" = 1 ]; then
+    echo "WARNING: UNSANDBOXED=1: the packages' code runs in this shell and can read what you can, the deploy key too."
+    pnpm -s "copy-$NETWORK-config"
+    pnpm -s exec jest --bail=0 --silent
+    pnpm "build-$NETWORK"
+  else
+    node "$HERE/../scripts/release/release.mjs" site "$NETWORK" --commit "$COMMIT" --out "$HERE/build" ||
+      { echo "REFUSING: the tests or the build did not pass in the sandbox (above). On a machine that cannot make one, UNSANDBOXED=1 builds in this shell, on purpose."; exit 1; }
+  fi
   BUILD=build
   [ "$NETWORK" != mainnet ] ||
     echo "NOTE: not a signed release. scripts/release/verify.mjs fails for mvxvest.io until a release covers it or until the team says publicly why (docs/RELEASING.md, incidents)."
