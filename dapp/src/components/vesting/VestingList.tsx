@@ -78,6 +78,7 @@ export const TokenFilter = ({
   const rest = tokens
     .slice(MOST_CHIPS)
     .sort((a, b) => a[0].localeCompare(b[0]));
+  const listed = rest.find(([token]) => token === value);
   return (
     <div className='flex flex-wrap items-center gap-2'>
       <ChipButton active={value === null} onClick={() => onChange(null)}>
@@ -96,7 +97,7 @@ export const TokenFilter = ({
         <select
           aria-label='More tokens'
           className='rounded-full border border-line bg-surface px-3 py-1 text-xs text-muted'
-          value={rest.some(([token]) => token === value) ? value! : ''}
+          value={listed?.[0] ?? ''}
           onChange={(event) => onChange(event.target.value || null)}
         >
           <option value=''>
@@ -108,6 +109,16 @@ export const TokenFilter = ({
             </option>
           ))}
         </select>
+      )}
+      {/* Its name and "unverified", as the buttons show theirs: one read. */}
+      {listed && (
+        <TokenChip
+          key={listed[0]}
+          token={listed[0]}
+          count={listed[1]}
+          active
+          onClick={() => onChange(listed[0])}
+        />
       )}
     </div>
   );
