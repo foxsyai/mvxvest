@@ -148,6 +148,11 @@ class Versions(Case):
                     self.change(lock(entry(f"{name}@1.0.1{peers}")), lock(entry(f"{name}@1.0.0{peers}")))
                     self.refused(f"{name} 1.0.1 1.0.0")
 
+    def test_one_version_with_two_sets_of_peers_is_one_version(self):
+        both = [entry(f"x@1.0.0(react@{v})") for v in ("17.0.2", "18.3.1")]
+        self.change(lock(entry("x@1.0.0")), lock(*both))
+        self.passes()
+
     def test_every_lockfile_named_is_compared(self):
         for name in LOCKS:
             with self.subTest(name=name):
@@ -187,6 +192,8 @@ class CannotTell(Case):
         "two resolutions": lock(entry("x@1.0.0").replace("    engines", f"    resolution: {{integrity: {integrity('B')}}}\n    engines")),
         "the same entry twice": lock(entry("x@1.0.0"), entry("x@1.0.0", "B")),
         "another depth": lock(entry("x@1.0.0").replace("  x@", "   x@")),
+        "a comment that looks like the end": lock(entry("x@1.0.0"), "# snapshots:\n", entry("y@latest")),
+        "a tab that looks like the end": lock(entry("x@1.0.0"), "\t\n", entry("y@latest")),
         "no packages": lock(),
         "no packages section": "lockfileVersion: '9.0'\n",
         "an empty packages section": "lockfileVersion: '9.0'\n\npackages: {}\n",
@@ -242,6 +249,14 @@ class AllowList(Case):
     def test_a_line_of_this_change_allows_the_downgrade_and_shows_it(self):
         self.write(ALLOWED, "# A comment.\n\n" + self.LINE)
         self.passes("x 1.0.1 1.0.0", "the reason is here")
+
+    def test_one_version_takes_one_line(self):
+        # 1.8.0 is lower than both, and is named with the nearest: the one of its own major.
+        self.change(of("1.9.0", "2.1.0"), of("1.8.0"))
+        self.refused("x 1.9.0 1.8.0")
+        self.assertNotIn("2.1.0", self.check().stdout)
+        self.write(ALLOWED, "x 1.9.0 1.8.0 why\n")
+        self.passes()
 
     def test_a_line_for_something_else_does_not(self):
         for line in ["y 1.0.1 1.0.0 why\n", "x 1.0.2 1.0.0 why\n", "x 1.0.1 0.9.0 why\n", "x 1.0.0 1.0.1 why\n"]:
