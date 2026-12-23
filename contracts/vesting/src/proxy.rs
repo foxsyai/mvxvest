@@ -240,7 +240,7 @@ where
     /// all three in EGLD. The total is explicit so that a fee change between 
     /// preview and signing makes the transaction fail instead of changing the 
     /// vesting. Refuses a total longer than 100 bytes (2^800 units or more), 
-    /// which no transfer could pay out (version 5). 
+    /// more than one transfer can carry (version 5). 
     pub fn create<
         Arg0: ProxyArg<ManagedAddress<Env::Api>>,
         Arg1: ProxyArg<BigUint<Env::Api>>,

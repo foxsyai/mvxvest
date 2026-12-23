@@ -9,9 +9,11 @@ code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, 29
 - `create` and each entry of `createBatch` refuse a total longer than 100
   bytes (2^800 units or more) with `total too large for one transfer`. The
   protocol carries at most 100 bytes of a token in one transfer and a claim
-  or a cancel pays each token in one, so such a vesting could never pay out
-  (sixth audit, A6-FND-02). Only a token minted for the purpose holds that
-  much.
+  or a cancel pays each token in one, so what such a vesting still owes could
+  stay locked for good once more than 100 bytes are due at once (sixth audit,
+  A6-FND-02). Only a token minted for the purpose holds that much. A vesting
+  version 4 took above 100 bytes is not refused afterwards: it still claims
+  and cancels while no more than 100 bytes are due at once.
 
 ## Version 4 (mainnet since 1 Nov 2026, audited and rehearsed on devnet the same day)
 

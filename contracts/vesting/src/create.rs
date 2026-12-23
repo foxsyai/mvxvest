@@ -40,8 +40,9 @@ pub const MAX_LABEL_LEN: usize = 64;
 pub const MAX_HORIZON: u64 = 30 * 365 * 24 * 60 * 60;
 /// Longest total of one vesting, in bytes: below 2^800 units. The protocol
 /// carries at most 100 bytes of a token in one transfer, and a claim or a
-/// cancel pays each token of a vesting in one transfer, so a longer total
-/// could never be paid out (sixth audit, A6-FND-02; version 5).
+/// cancel pays each token of a vesting in one transfer, so with a longer
+/// total what is still owed could stay locked for good once more than 100
+/// bytes are due at once (sixth audit, A6-FND-02; version 5).
 pub const MAX_TOTAL_BYTES: usize = 100;
 
 /// One line of a batch: beneficiary, total, schedule.
@@ -63,7 +64,7 @@ pub trait CreateModule: storage::StorageModule + events::EventsModule + keys::Ke
     /// all three in EGLD. The total is explicit so that a fee change between
     /// preview and signing makes the transaction fail instead of changing the
     /// vesting. Refuses a total longer than 100 bytes (2^800 units or more),
-    /// which no transfer could pay out (version 5).
+    /// more than one transfer can carry (version 5).
     #[payable]
     #[endpoint(create)]
     fn create(

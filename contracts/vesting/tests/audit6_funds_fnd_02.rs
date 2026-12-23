@@ -4,8 +4,9 @@
 //!
 //! The protocol carries at most 100 bytes of a token in one transfer
 //! (mx-chain-core-go `MaxLenForESDTIssueMint`; mx-chain-vm-common-go v1.6.0
-//! builtInFunctions/esdtTransfer.go line 101 and multiESDTNFTTransfer.go
-//! line 320: `max length for esdt transfer value is 100`). `create` adds up
+//! builtInFunctions/esdtTransfer.go line 101, `max length for esdt transfer
+//! value is 100`, and multiESDTNFTTransfer.go line 320, `max length for a
+//! transfer value is 100`). `create` adds up
 //! the entries of one token in a multi-transfer, so a total above 100 bytes
 //! can be paid in as two entries. Each claim and each cancel pays in one
 //! transfer per token, so such a vesting is refused by the protocol whenever
@@ -15,7 +16,7 @@
 //! surplus. The spec says "No dead ends: every path ends claimable or
 //! refunded" (docs/CONTRACT_SPEC.md, section 5).
 //!
-//! Only a token with more than 2^800 units in one account can do this (more
+//! Only a token with 2^800 units or more in one account can do this (more
 //! than 10^240), which means a token minted for the purpose: nobody else's
 //! vesting is touched, and since version 4 a claim of several keys pays each
 //! token apart.

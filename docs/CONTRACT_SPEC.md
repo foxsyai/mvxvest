@@ -274,8 +274,10 @@ every payout is booked, while `getSurplus` stops at 0) and `isKeyStamping`.
   (2^800 units or more, which only a token minted for the purpose can hold).
   Version 4 accepts one when it is paid in two transfers; what such a vesting
   still owes can then stay locked for good, booked as owed, so
-  `recoverSurplus` cannot return it either. Nobody else's money is touched,
-  and no such vesting exists on mainnet ([DECISIONS.md](DECISIONS.md) #12).
+  `recoverSurplus` cannot return it either. Nobody else's money is touched.
+  On 23 Dec 2026 no such vesting existed on mainnet (the longest of its 12
+  totals was 11 bytes); version 4 can still take one until the upgrade, so
+  the runbook reads every total again before the vote's result is recorded.
   Payouts of one token from several keys are merged, so a claim or a cancel
   of several vestings that large at once can still go above 100 bytes: the
   network refuses it whole, nothing is booked and each key still claims (or

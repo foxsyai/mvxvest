@@ -78,7 +78,7 @@
     },
     {
       "step": "scCall",
-      "id": "v4-create-claimed-under-v3",
+      "id": "v4-create-claimed-under-v4",
       "tx": {
         "from": "address:creator",
         "to": "sc:mvxvest",
