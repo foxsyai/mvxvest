@@ -37,3 +37,23 @@ overrides:
   # in package.json (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj).
   ws@>=8.0.0 <8.23.0: 8.23.0
   ws@>=7.0.0 <7.5.14: 7.5.14
+  # 22 Dec 2026, published after that day's scheduled audit: axios
+  # (GHSA-6746-99mh-37fc, an uncaught exception once Object.prototype is
+  # polluted; the app's own dependency is raised in package.json) and
+  # es-toolkit under WalletConnect's core (GHSA-mc5p-3gj7-h877, in a compat
+  # template() that WalletConnect never calls).
+  axios@>=1.7.6 <1.21.0: 1.21.1
+  es-toolkit@>=1.26.0 <1.53.1: 1.53.2
+# `pnpm audit --prod --audit-level=high` gates CI and deploy.sh. What it may
+# pass over, each with no fix the tree can take and no way into the bundle:
+# domutils 3.2.2 under htmlparser2 (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr,
+# 22 Dec 2026). Fixed only in domutils 4.1.0, an ES module alone that needs
+# domhandler 6, which htmlparser2 10 does not take. It comes in through
+# html-dom-parser under html-react-parser, for sdk-dapp-ui's rendering on a
+# server, which the site never does: the build has no trace of either. Take
+# these lines out once a domutils of 4.1.0 or later is locked;
+# src/tests/advisories_2026-12-22_lock.test.ts fails until then.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
