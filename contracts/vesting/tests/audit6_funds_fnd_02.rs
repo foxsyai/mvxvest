@@ -56,13 +56,24 @@ fn control_the_largest_total_one_transfer_carries_pays_to_the_unit() {
     run_on_go_vm("audit6_funds_fnd_02_largest_total_pays.scen.json");
 }
 
-/// FINDING (fails on ea6ca29: the creation is accepted, `Want: 4. Have: 0
-/// (ok)`). A total of 2^800 units, 101 bytes, paid as 2^800 - 1 and 1 in
-/// one multi-transfer and vested at once, must be refused by `create`: no
-/// transfer can ever pay it out. Passes once `create` refuses a total
-/// longer than 100 bytes.
+/// FINDING (fails on ea6ca29 and on version 4: the creation is accepted,
+/// `Want: 4. Have: 0 (ok)`). A total of 2^800 units, 101 bytes, paid as
+/// 2^800 - 1 and 1 in one multi-transfer and vested at once, must be refused
+/// by `create`: no transfer can ever pay it out. Passes once `create`
+/// refuses a total longer than 100 bytes (version 5).
 #[test]
-#[ignore = "A6-FND-02: closed at the next contract upgrade, see docs/CONTRACT_SPEC.md"]
 fn finding_create_refuses_a_total_no_transfer_can_pay() {
     run_on_go_vm("audit6_funds_fnd_02_total_no_transfer_can_pay.scen.json");
+}
+
+/// FINDING, the same through `createBatch` (fails on version 4: the batch is
+/// accepted). One entry of 2^800 units among others makes the whole batch
+/// refused. CONTROL in the same run: two entries of 2^800 - 1, whose sum is
+/// above 100 bytes, are taken, so the check is on each vesting, not on what
+/// the creator pays in. Claimed together, their merged payout is refused by
+/// the protocol with nothing booked; each key then pays out alone to the unit
+/// (docs/CONTRACT_SPEC.md, section 5).
+#[test]
+fn finding_create_batch_refuses_an_entry_no_transfer_can_pay() {
+    run_on_go_vm("audit6_funds_fnd_02_batch.scen.json");
 }

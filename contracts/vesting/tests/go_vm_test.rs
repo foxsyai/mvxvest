@@ -75,3 +75,14 @@ fn v2_upgrade_from_v1() {
 fn v4_upgrade_from_v3() {
     run_on_go_vm("v4_upgrade_from_v3.scen.json");
 }
+
+/// The upgrade to version 5, on the validators' VM: from the code mainnet runs
+/// (scenarios/v4/mvxvest-v4.wasm, read from the chain, code hash 0e9ebff7...,
+/// 29,464 bytes) to this build. Vestings and keys made under version 4 claim
+/// and cancel under this build with the same transfers, and a total longer
+/// than 100 bytes, which version 4 took, is refused (A6-FND-02). Pointed at
+/// version 4's code instead of this build, the refusal step fails.
+#[test]
+fn v5_upgrade_from_v4() {
+    run_on_go_vm("v5_upgrade_from_v4.scen.json");
+}
