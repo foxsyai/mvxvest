@@ -47,7 +47,11 @@ export default defineConfig({
   server: {
     port: Number(process.env.PORT) || 3000,
     strictPort: true,
-    host: true,
+    // This machine only: a dev server on the network serves its source to
+    // anyone who reaches it, and with vite before 8.1.7 runs their code
+    // (GHSA-p4f5-76q4-ffq7). For a test on a phone, open it for one session
+    // with `pnpm start-devnet --host`.
+    host: 'localhost',
     https: true,
     watch: {
       usePolling: false,
