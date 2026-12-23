@@ -289,6 +289,26 @@ class ReviewRuns(unittest.TestCase):
     def test_a_billed_run_whose_record_names_no_model_is_never_followed(self):
         self.assertEqual(check("main", backup=True, record=BILLED_UNKNOWN)["next"], "next=")
 
+    # A model in the usage without a count did run: how much it wrote is not known, so another run could post the
+    # same comments again (23 Dec 2026, foxleague-agent's REV-11).
+
+    def test_no_run_follows_when_the_runs_own_model_is_listed_without_a_count(self):
+        for case, usage in (("no count", {"inputTokens": 90000}), ("a null count", {"inputTokens": 90000, "outputTokens": None}),
+                            ("null", None)):
+            with self.subTest(case):
+                got = check("main", backup=True, record=[INIT_FABLE, {**FABLE_WROTE, "modelUsage": {"claude-fable-5-2": usage}}])
+                self.assertEqual(got["next"], "next=", got["said"])
+                self.assertTrue(got["record_kept"])
+
+    def test_a_run_without_any_usage_is_judged_by_its_cost(self):
+        for cost, follows in ((1.19, "next="), (0, "next=main")):
+            with self.subTest(cost=cost):
+                result = {"type": "result", "is_error": True, "total_cost_usd": cost}
+                self.assertEqual(check("main", backup=True, record=[INIT_FABLE, result])["next"], follows)
+
+    def test_an_init_message_with_an_empty_model_names_no_model(self):
+        self.assertEqual(check("main", backup=True, record=[{**INIT_FABLE, "model": ""}, FABLE_WROTE])["next"], "next=")
+
     # The verdict names the run that gave it
 
     def test_the_verdict_names_fable_on_the_main_token_when_the_first_run_gave_it(self):
