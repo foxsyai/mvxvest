@@ -46,6 +46,21 @@ overrides:
   # with package.json's axios, or pnpm warns of unmet peers.
   axios@>=1.7.6 <1.21.0: 1.21.1
   es-toolkit@>=1.26.0 <1.53.1: 1.53.2
+  # 23 Dec 2026, from the full audit and Dependabot's first scan: the tools
+  # that build and test the site (cross-spawn GHSA-ghv9-86vm-4v8m and two more,
+  # Windows only; js-yaml; browserslist and its data; brace-expansion;
+  # minimatch 10, raised to 11 as the newest typescript-estree and ts-morph
+  # take it) and semver 7, also under the Ledger devices package. The app's own
+  # protobufjs is raised in package.json. Each is in
+  # src/tests/advisories_2026-12-23_dev_lock.test.ts with what stays as it is.
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.2
+  js-yaml@>=3.0.0 <3.15.2: 3.15.3
+  js-yaml@>=4.0.0 <4.3.2: 4.3.3
+  browserslist@<4.28.7: 4.28.9
+  baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.46
+  brace-expansion@<1.1.21: 1.1.22
+  minimatch@>=10.0.0 <11.0.8: 11.0.21
+  semver@>=7.0.0 <7.8.6: 7.8.6
 # `pnpm audit --prod --audit-level=high` gates CI and deploy.sh. What it may
 # pass over, each with no way into the bundle:
 # domutils 3.2.2 under htmlparser2 (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr,
