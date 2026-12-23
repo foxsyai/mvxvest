@@ -3,7 +3,7 @@
 src/__audit__/dec05/ops/FIN-OPS-04.test.ts, ported here), on 7 Dec 2026:
 
 1. The runs (the owner's choices of 2026-11-10, 2026-11-23 and 2026-12-22): Claude Fable 5.2 at high effort on
-   the main token, then Fable on the backup token, then Claude Opus 5.5 at extra-high effort on the main token,
+   the main token, then Fable on the backup token, then Claude Opus 5.6 at extra-high effort on the main token,
    last Opus on the backup token; without a backup token Opus on the main token follows Fable. A run starts only
    when the run before it provably got no answer from its own model (mvxsafe's #59 and #60, 22 Dec 2026). The job
    summary and the status name the run that gave the verdict.
@@ -159,7 +159,7 @@ BILLED_UNKNOWN = {"type": "result", "is_error": True, "total_cost_usd": 0.42}
 # mvxsafe's #57 there). Claude Code asks Haiku for a side task before the first turn, so the run has a cost and a
 # model in its usage although the review's model wrote nothing. The record's init message names the run's own model.
 INIT_FABLE = {"type": "system", "subtype": "init", "model": "claude-fable-5-2"}
-INIT_OPUS = {"type": "system", "subtype": "init", "model": "claude-opus-5-5"}
+INIT_OPUS = {"type": "system", "subtype": "init", "model": "claude-opus-5-6"}
 ONLY_HAIKU = {"type": "result", "is_error": True, "total_cost_usd": 0.0003519,
               "modelUsage": {"claude-haiku-5-5": {"inputTokens": 210, "outputTokens": 12, "costUSD": 0.0003519}}}
 FABLE_SILENT = {"type": "result", "is_error": True, "total_cost_usd": 0.0387709,
@@ -208,7 +208,7 @@ class ReviewRuns(unittest.TestCase):
     def test_fable_at_high_effort_first_and_opus_at_extra_high_effort_after_it(self):
         fable, opus = anchored("review_args"), anchored("opus_args")
         self.assertEqual(fable[:2], ["--model claude-fable-5-2", "--effort high"])
-        self.assertEqual(opus[:2], ["--model claude-opus-5-5", "--effort xhigh"])
+        self.assertEqual(opus[:2], ["--model claude-opus-5-6", "--effort xhigh"])
         # Only the model and the effort differ: the same turns, settings and tools.
         self.assertEqual(opus[2:], fable[2:])
         self.assertIn("--allowedTools", "\n".join(fable[2:]))
@@ -289,6 +289,26 @@ class ReviewRuns(unittest.TestCase):
     def test_a_billed_run_whose_record_names_no_model_is_never_followed(self):
         self.assertEqual(check("main", backup=True, record=BILLED_UNKNOWN)["next"], "next=")
 
+    # A model in the usage without a count did run: how much it wrote is not known, so another run could post the
+    # same comments again (23 Dec 2026, foxleague-agent's REV-11).
+
+    def test_no_run_follows_when_the_runs_own_model_is_listed_without_a_count(self):
+        for case, usage in (("no count", {"inputTokens": 90000}), ("a null count", {"inputTokens": 90000, "outputTokens": None}),
+                            ("null", None)):
+            with self.subTest(case):
+                got = check("main", backup=True, record=[INIT_FABLE, {**FABLE_WROTE, "modelUsage": {"claude-fable-5-2": usage}}])
+                self.assertEqual(got["next"], "next=", got["said"])
+                self.assertTrue(got["record_kept"])
+
+    def test_a_run_without_any_usage_is_judged_by_its_cost(self):
+        for cost, follows in ((1.19, "next="), (0, "next=main")):
+            with self.subTest(cost=cost):
+                result = {"type": "result", "is_error": True, "total_cost_usd": cost}
+                self.assertEqual(check("main", backup=True, record=[INIT_FABLE, result])["next"], follows)
+
+    def test_an_init_message_with_an_empty_model_names_no_model(self):
+        self.assertEqual(check("main", backup=True, record=[{**INIT_FABLE, "model": ""}, FABLE_WROTE])["next"], "next=")
+
     # The verdict names the run that gave it
 
     def test_the_verdict_names_fable_on_the_main_token_when_the_first_run_gave_it(self):
@@ -306,17 +326,17 @@ class ReviewRuns(unittest.TestCase):
     def test_the_verdict_names_opus_on_the_main_token_after_fable_reached_no_model_on_both_tokens(self):
         got = enforce("failure", "failure", "success", "skipped", "pass\nread every file\n")
         self.assertEqual(got["status"], 0, got["said"])
-        self.assertEqual(got["by"], "by=Opus 5.5 xhigh on the main token")
-        self.assertIn("Reviewed by Opus 5.5 xhigh on the main token", got["summary"])
+        self.assertEqual(got["by"], "by=Opus 5.6 xhigh on the main token")
+        self.assertIn("Reviewed by Opus 5.6 xhigh on the main token", got["summary"])
 
     def test_the_verdict_names_opus_on_the_main_token_after_fable_without_a_backup_token(self):
         got = enforce("failure", "skipped", "success", "skipped", "pass\nread every file\n")
-        self.assertEqual(got["by"], "by=Opus 5.5 xhigh on the main token")
+        self.assertEqual(got["by"], "by=Opus 5.6 xhigh on the main token")
 
     def test_the_last_run_is_named_when_no_run_recorded_a_verdict(self):
         got = enforce("failure", "failure", "failure", "failure")
         self.assertEqual(got["status"], 1)
-        self.assertIn("the last run: Opus 5.5 xhigh on the backup token", got["said"])
+        self.assertIn("the last run: Opus 5.6 xhigh on the backup token", got["said"])
 
     def test_the_status_names_the_run_that_gave_the_verdict(self):
         self.assertIn("by: ${{ steps.verdict.outputs.by }}", REVIEW)
