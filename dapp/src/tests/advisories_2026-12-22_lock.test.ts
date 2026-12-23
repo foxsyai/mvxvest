@@ -13,14 +13,16 @@
 //    in 4.1.0, a new major that is an ES module alone and needs domhandler 6,
 //    which htmlparser2 10 does not take. Its only way in is htmlparser2 under
 //    html-dom-parser, under html-react-parser, which sdk-dapp-ui's React
-//    output target needs for rendering on a server. The site never does: the
-//    devnet build of this branch has no trace of htmlparser2, of domutils'
-//    feed reader or of html-dom-parser (searched on 23 Dec 2026).
+//    output target needs for rendering on a server. An override of
+//    html-react-parser to 6 would lock a fixed domutils, but forces a major
+//    past the output target's declared ^5, for code the site never runs: both
+//    builds of this branch have no module of htmlparser2, domutils or
+//    html-dom-parser (checked on 23 Dec 2026).
 //
 // Expected once fixed: axios and es-toolkit raised by overrides in
 // pnpm-workspace.yaml (axios also in package.json) and the audit told to pass
-// over the two domutils advisories for as long as a domutils under 4.1.0 is
-// locked, and no longer.
+// over those two domutils advisories and nothing else, for as long as a
+// domutils under 4.1.0 is locked.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,15 +61,20 @@ const dependentsOf = (name: string): string[] => {
     .map((block) => block.trim().split(/\n/)[0].replace(/:$/, ''));
 };
 
-/** The advisories `pnpm audit` is told to pass over. */
-const ignoredGhsas = (): string[] => {
-  const list = workspace.match(
-    /^auditConfig:\n  ignoreGhsas:\n((?: {4}- .*\n)+)/m
+/** Every auditConfig setting of the workspace file, each with its lines. */
+const auditConfigs = (): string[] =>
+  [...workspace.matchAll(/^auditConfig:.*\n(?:(?: .*)?\n)*/gm)].map(
+    (match) => match[0]
   );
-  return list ? [...list[1].matchAll(/- (\S+)/g)].map((match) => match[1]) : [];
-};
 
-const DOMUTILS_GHSAS = ['GHSA-42h4-gpjh-8xhf', 'GHSA-67qx-9g9r-35qr'];
+/** The two domutils advisories and nothing else. */
+const PASS_OVER = [
+  'auditConfig:',
+  '  ignoreGhsas:',
+  '    - GHSA-42h4-gpjh-8xhf',
+  '    - GHSA-67qx-9g9r-35qr',
+  ''
+].join('\n');
 
 describe('advisories of 22 Dec 2026 in the locked dependencies', () => {
   it('axios is at least 1.21.0 (GHSA-6746-99mh-37fc)', () => {
@@ -78,14 +85,9 @@ describe('advisories of 22 Dec 2026 in the locked dependencies', () => {
     expect(unpatched('es-toolkit', [1, 53, 1])).toEqual([]);
   });
 
-  it('the audit passes over the domutils advisories only while a domutils under 4.1.0 is locked', () => {
+  it('the audit passes over the two domutils advisories alone and only while a domutils under 4.1.0 is locked', () => {
     const old = unpatched('domutils', [4, 1, 0]).length > 0;
-    for (const ghsa of DOMUTILS_GHSAS) {
-      expect({ ghsa, ignored: ignoredGhsas().includes(ghsa) }).toEqual({
-        ghsa,
-        ignored: old
-      });
-    }
+    expect(auditConfigs()).toEqual(old ? [PASS_OVER] : []);
   });
 
   it('domutils comes in only through htmlparser2 under html-dom-parser, which the site never runs', () => {
