@@ -100,6 +100,11 @@ class Accepted(Case):
             done = subprocess.run(["bash", str(SCRIPT), str(ROOT / folder / "pnpm-lock.yaml")], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_advisories_the_audit_passes_over(self):
+        # auditConfig tells `pnpm audit` which advisories to pass over and names no source of a package.
+        self.write("pnpm-workspace.yaml", WORKSPACE + "auditConfig:\n  ignoreGhsas:\n    - GHSA-42h4-gpjh-8xhf\n")
+        self.passes()
+
     def test_deprecation_notices_as_pnpm_writes_them(self):
         for notice in [
             "Use your platform's {native} [atob] instead, see https://example.invalid/x # tarball: resolution",
