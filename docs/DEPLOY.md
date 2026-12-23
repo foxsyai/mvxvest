@@ -334,14 +334,49 @@ What the second perform measured:
 
 The least that works is therefore about 79.9M (64.34M + 6.46M + 9.14M); the tool's 85.0M is 1.06 times that. A limit between the multisig's need and that least would pass the multisig and fail in the contract's shard, which uses the action up. After the upgrade the contract's code hash is still `0e9ebff7…04246`; it is upgradeable, readable and not payable; the multisig still owns it. The four transactions cost 0.0017 xEGLD.
 
+## Version 5 rehearsed on devnet (23 Dec 2026)
+
+The upgrade to version 5 went end to end through mvxvest's devnet contract and its 2 of 2 multisig, with `scripts/src/multisig.ts` and `scripts/src/v5-rehearsal.ts`. The source was the reproducible build of the merged commit (d401153). The devnet "owner" key proposed and the "holder" key signed and performed, with `MVXVEST_EXPECT_HASH` set to the release hash. Devnet's validators ran the same node release as mainnet's that day (2.1.11.0), so this was version 5's first run on mainnet's VM.
+
+| Step | Transaction | Gas |
+|---|---|---|
+| Source deployed in shard 1 (`erd1qqqqqqqqqqqqqpgqtqvgeslcymvl7rzzr0pnlhhx6aefpecgerksj02yzx`, not upgradeable), hash checked from the chain | `a82bcae0f476340e8daee33c3eacf8fe0a1aa86ac60d65fa4621a3b49001e144` | 117,343,615, charged in full: 0.0889 xEGLD |
+| Propose the upgrade (action #23) | `8cfc180307765197b18add858e96db926725af9a8a68f6071808cda5d53dcd88` | 5,211,843 of 6,254,212 |
+| Sign | `8f6f038f1bece189c416a2e9233a56dd7882eebaf5807411f6c650bd482645df` | 4,074,245 of 4,889,095 |
+| Perform | `03aa905391b9a6f42386ff993328b4c67e5f8b8736aecebce8788042438e35bb` | done: 85,134,560 (7.5M + 58.807M for the data + 11.83M + 7M), charged in full |
+| `create` with a total of 2^800 units | `5ac48e6cb243d93b8c60ff7fe4ada3fdabf8d7364611ae437a9a8ef32824ffa5` | **refused by the contract**, `total too large for one transfer`: 15M of 15M |
+| A first small creation (vesting 765, 25 TFOX) | `5e4a06f4aca591b0f101ab709ef835a5490afde60e5592fa631879c3903507f4` | 12,460,231 of 14,952,278 |
+| Its claim, from the other shard | `f1ffa77149c59dcfec9bca58170c935411859dc4c321889fc9c63f44469a0d4d` | 6,740,744 of 9,088,495 |
+
+**The new check.** A test token was issued and minted to more than 2^800 units in one wallet, then the network was asked what `create` answers, before the upgrade and after it:
+
+| Total | Version 4 | Version 5 |
+|---|---|---|
+| 2^800 - 1 units (100 bytes, the most one transfer pays out) | accepted, 17,597,704 gas | accepted, 17,612,519 gas |
+| 2^800 units (101 bytes) | **accepted**, 17,622,104 gas | refused: `total too large for one transfer` |
+
+These four are simulations: no such vesting was created on version 4, where it could never have been paid out. After the upgrade the last one was sent for real (the table above) and the vesting count stayed at 764.
+
+**Nothing else moved.** Every `getVesting` of the 764 vestings, the limits, the fees, the switches, `getTokenTotals`, `getSurplus` and `getDeficit` of each token held and the contract's balances were read before and after. The code hash is the only stored difference. `vested` and `claimable` move with the clock, so they were worked out again from each schedule, for each vesting: all equal. The longest total held is 10 bytes. The contract is still upgradeable, readable and not payable; the multisig still owns it.
+
+What the perform measured:
+- the multisig's own part used 64,555,382 gas: 58,807,000 for the 59,063 bytes of call data and 5,748,382 for the rest;
+- it sent the upgrade to the contract's shard with 20,579,178 gas, where the upgrade used 9,158,345;
+- the callback came back with 11,420,833 gas and used 3,392,472;
+- the call reported success to the multisig (`@00`) and the API lists the contract's `SCUpgrade` event with the new code hash.
+
+With the 6.46M held for the callback on 5 Dec, the least that works is about 80.2M; the tool's 85.13M is 1.06 times that.
+
+The source deploy failed at first, before anything was signed: that day devnet's gateway answered an nginx "500 Internal Server Error" to every request of about 11 kB or more, so no contract could be deployed through it until about 18:42 UTC. Nothing was sent or charged. Smaller transactions worked, the multisig's own among them, since an upgrade from a source names the source and carries no code.
+
 ## Version 5 on mainnet: the runbook
 
-Not carried out yet. Version 5 adds one check to `create` and `createBatch` (CHANGELOG.md). Its own audit was done on 23 Dec 2026 ([report](reviews/2026-12-23-fable-audit-v5.md)); next comes a rehearsal through mvxvest's devnet contract and its 2 of 2 multisig, recorded here as for version 4. Every step on mainnet needs Sebastian's go and the vote is the owners'. Every signing step works from a phone: mvxsafe.io in the phone's browser, signed with xPortal.
+Not carried out yet. Version 5 adds one check to `create` and `createBatch` (CHANGELOG.md). Its own audit was done on 23 Dec 2026 ([report](reviews/2026-12-23-fable-audit-v5.md)) and it was [rehearsed on devnet](#version-5-rehearsed-on-devnet-23-dec-2026) the same day. Every step on mainnet needs Sebastian's go and the vote is the owners'. Every signing step works from a phone: mvxsafe.io in the phone's browser, signed with xPortal.
 
 **The release:** the reproducible build of the merged commit, 29,521 bytes, code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70` (CHANGELOG.md). Each signer derives it alone, with the command in [Build](#1-build) or from CI's "Reproducible build" step, never from another signer's message. If the contract changes after the audit, this changes and the rehearsal is repeated.
 
 1. **The site comes first:** a signed release whose configs list both hashes ([RELEASING.md](RELEASING.md)), so the site shows no banner after the vote. Nothing in the site depends on the new check: the site pays the total and its token fee as one transfer, which the protocol itself refuses above 100 bytes before the contract runs, under version 4 as under version 5. It simulates each creation first, so such a refusal comes back before anything is signed.
-2. **Deploy the source** from a shard 1 wallet: the release's `mvxvest.wasm`, not upgradeable, no arguments. A deploy is charged its whole gas limit, so simulate it: version 4's source took 117.23M (about 0.09 EGLD) on 1 Nov 2026, before VM hardening v1. The devnet rehearsal measures version 5's again. Read back `/accounts/<source>?fields=codeHash,shard,isUpgradeable`: the release hash, shard 1, not upgradeable.
+2. **Deploy the source** from a shard 1 wallet: the release's `mvxvest.wasm`, not upgradeable, no arguments. A deploy is charged its whole gas limit, so simulate it: version 5's took 117.34M on devnet on 23 Dec 2026 (0.0889 xEGLD), 1.2 times what the simulation said. If the gateway answers an nginx 500, it does not take a request of this size (devnet, that same day): nothing was sent, so try again later. Read back `/accounts/<source>?fields=codeHash,shard,isUpgradeable`: the release hash, shard 1, not upgradeable.
 3. **Propose, check, sign** as for version 4: target `erd1…gmllsu`, metadata 0500, source hash green against the pasted release hash, source not upgradeable, shard 1.
 4. **Perform** with at least 85,134,560 gas: 7.5M for the multisig, 58,807,000 for the 59,063 bytes of call data (`upgradeContract@<code in hex>@0500`, since VM hardening v1), 11,827,560 for the upgrade and 7M held for the callback. `scripts/src/multisig.ts` computes it; mvxsafe.io's plan counts the call data too. A perform that fails in the contract's shard uses the action up.
 5. **Verify on chain:** the code hash is the release's; the owner is still the multisig, the contract upgradeable, readable and not payable; `getLimits` 49/32, `getTokenFee` 10, `getFee` 10^17, `isCreationPaused` false, `isKeyStamping` true; `getVestingCount` and every `getVesting` unchanged; no `getVesting` total longer than 100 bytes (version 4 could take one until the vote; version 5 does not free it); `getTokenTotals`, `getSurplus` and `getDeficit` unchanged for each token held.

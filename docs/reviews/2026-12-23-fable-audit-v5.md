@@ -33,3 +33,5 @@ The merge gate's Claude review of #63 then found two more Low points, both fixed
 - **The VM:** mainnet runs a newer VM than the runner (mx-chain-vm-common-go v1.7.4 and mx-chain-vm-go v1.5.54 against v1.6.0 and v1.5.43). The rule is the same per entry in the tagged sources. The devnet rehearsal is the first run of version 5 on mainnet's VM.
 - **The source deploy's gas:** version 4's 117.23M was measured before VM hardening v1. The rehearsal measures version 5's.
 - **Claim all with a griefer's keys:** a holder sent several keys of one made-up token near 2^800 each finds a claim of them all refused whole until the set is split. The spec says so and the site offers to claim half; this was read, not clicked.
+
+**After the rehearsal** (the same day, [DEPLOY.md](../DEPLOY.md#version-5-rehearsed-on-devnet-23-dec-2026)): version 5 ran on the node release mainnet runs, refused a total of 2^800 units there and took one of 2^800 - 1 in a simulation. The upgrade and a claim crossed shards. The source deploy took 117.34M gas. Not tried: a payout of more than 100 bytes across shards and the last point above.
