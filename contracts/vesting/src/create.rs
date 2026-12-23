@@ -38,6 +38,11 @@ pub const MAX_LABEL_LEN: usize = 64;
 /// A schedule must end within this many seconds of its creation (30 years),
 /// so a typo cannot lock funds for centuries.
 pub const MAX_HORIZON: u64 = 30 * 365 * 24 * 60 * 60;
+/// Longest total of one vesting, in bytes: below 2^800 units. The protocol
+/// carries at most 100 bytes of a token in one transfer, and a claim or a
+/// cancel pays each token of a vesting in one transfer, so a longer total
+/// could never be paid out (sixth audit, A6-FND-02; version 5).
+pub const MAX_TOTAL_BYTES: usize = 100;
 
 /// One line of a batch: beneficiary, total, schedule.
 pub type BatchEntry<M> = MultiValue3<ManagedAddress<M>, BigUint<M>, Schedule<M>>;
@@ -57,7 +62,8 @@ pub trait CreateModule: storage::StorageModule + events::EventsModule + keys::Ke
     /// token, and the EGLD fee (`getFee`) in EGLD. For an EGLD vesting, pay
     /// all three in EGLD. The total is explicit so that a fee change between
     /// preview and signing makes the transaction fail instead of changing the
-    /// vesting.
+    /// vesting. Refuses a total longer than 100 bytes (2^800 units or more),
+    /// which no transfer could pay out (version 5).
     #[payable]
     #[endpoint(create)]
     fn create(
@@ -91,7 +97,8 @@ pub trait CreateModule: storage::StorageModule + events::EventsModule + keys::Ke
     /// Creates one vesting per entry, all of the same token, the same
     /// cancelability and the same label. Pay the sum of the totals plus the
     /// token fee of each vesting, and the EGLD fee for each vesting. Returns
-    /// the ids, in the order of the entries.
+    /// the ids, in the order of the entries. Refuses the whole batch when one
+    /// total is longer than 100 bytes, as `create` does (version 5).
     #[payable]
     #[endpoint(createBatch)]
     fn create_batch(
@@ -239,6 +246,10 @@ pub trait CreateModule: storage::StorageModule + events::EventsModule + keys::Ke
             ERR_BAD_BENEFICIARY
         );
         require!(label.len() <= MAX_LABEL_LEN, ERR_LABEL_TOO_LONG);
+        require!(
+            total.to_bytes_be_buffer().len() <= MAX_TOTAL_BYTES,
+            ERR_TOTAL_TOO_LARGE
+        );
         if let Err(error) = schedule.validate(&total) {
             sc_panic!(error);
         }

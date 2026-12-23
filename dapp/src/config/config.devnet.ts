@@ -12,7 +12,9 @@ export const contractAddress =
 /** What the guide shows and every page checks; see config.mainnet.ts. */
 export const contractCodeHashes = [
   // Version 4, upgraded on devnet 1 Nov 2026 in its rehearsal (DEPLOY.md).
-  '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246'
+  '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246',
+  // Version 5, built 23 Dec 2026, for its devnet rehearsal (CHANGELOG.md).
+  '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70'
 ];
 export const keyCollections = {
   claim: 'VESTKEY-8f217c',

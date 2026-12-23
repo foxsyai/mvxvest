@@ -1,5 +1,18 @@
 # Changelog
 
+## Version 5 (built 23 Dec 2026, not live yet: audit, devnet rehearsal and the owners' vote to come)
+
+Reproducible build `multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963`,
+code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, 29,521 bytes. Endpoints, views, events, transfers and stored layouts are the same as version 4's.
+
+### Fixed
+- `create` and each entry of `createBatch` refuse a total longer than 100
+  bytes (2^800 units or more) with `total too large for one transfer`. The
+  protocol carries at most 100 bytes of a token in one transfer and a claim
+  or a cancel pays each token in one, so such a vesting could never pay out
+  (sixth audit, A6-FND-02). Only a token minted for the purpose holds that
+  much.
+
 ## Version 4 (mainnet since 1 Nov 2026, audited and rehearsed on devnet the same day)
 
 Reproducible build `multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963`,
