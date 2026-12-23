@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 5 (built and audited 23 Dec 2026, not live yet: devnet rehearsal and the owners' vote to come)
+## Version 5 (built, audited and rehearsed on devnet 23 Dec 2026, not live yet: the owners' vote to come)
 
 Its audit: [docs/reviews/2026-12-23-fable-audit-v5.md](docs/reviews/2026-12-23-fable-audit-v5.md).
 
