@@ -21,10 +21,7 @@
 //    Fixed only in 11, which the newest typescript-estree and ts-morph already
 //    take. Both call no more than `minimatch(path, pattern)`, which 11 keeps.
 //  - semver 7.8.5: GHSA-rfgr-cjwv-66j6, ReDoS in range parsing. Fixed in
-//    7.8.6. semver 6.3.1 (fixed in 6.3.2) follows in a change of its own: here
-//    three versions become two, and scripts/ci/lockfile_versions.py, which
-//    pairs new and gone versions from the highest down, would read 7.7.3 as
-//    going back to 6.3.2.
+//    7.8.6.
 //
 // In what ships:
 //
@@ -43,6 +40,11 @@
 //    environment still takes jsdom 26 with parse5 7.
 //  - elliptic 6.6.1 under the crypto polyfill: GHSA-848j-6mx2-7j84 (low), with
 //    no fixed release.
+//  - semver 6.3.1 under babel, eslint plugins and istanbul: the same
+//    GHSA-rfgr, fixed in 6.3.2. It follows in a change of its own: here three
+//    versions become two, and scripts/ci/lockfile_versions.py pairs new and gone
+//    versions from the highest down, so it would read 7.7.3 as going back to
+//    6.3.2.
 //
 // Expected once fixed: protobufjs raised in package.json and overrides in
 // pnpm-workspace.yaml for the rest.
@@ -78,12 +80,16 @@ const lockedIn = (name: string, ranges: [Version, Version][]) => {
     .map((version) => version.join('.'));
 };
 
-/** The packages whose locked dependencies name `name`, from the snapshots. */
-const dependentsOf = (name: string): string[] => {
+/**
+ * The packages whose locked dependencies name `name`, from the snapshots; with
+ * `version`, only those whose version of it starts so.
+ */
+const dependentsOf = (name: string, version = ''): string[] => {
   const snapshots = lock.slice(lock.indexOf('\nsnapshots:\n'));
+  const at = version.replace(/\./g, '\\.');
   return snapshots
     .split(/\n(?=  \S)/)
-    .filter((block) => new RegExp(`^      ${name}: `, 'm').test(block))
+    .filter((block) => new RegExp(`^      ${name}: ${at}`, 'm').test(block))
     .map((block) =>
       block
         .trim()
@@ -220,5 +226,22 @@ describe('advisories of 23 Dec 2026 left as they are', () => {
       'browserify-sign',
       'create-ecdh'
     ]);
+  });
+
+  it('a semver 6 under 6.3.2 comes in only through build and test tools', () => {
+    if (
+      versionsOf('semver').some(
+        (version) => version[0] === 6 && below(version, [6, 3, 2])
+      )
+    ) {
+      expect(dependentsOf('semver', '6.').map(nameOf)).toEqual([
+        '@babel/core',
+        '@babel/helper-compilation-targets',
+        'eslint-plugin-import',
+        'eslint-plugin-react',
+        'istanbul-lib-instrument',
+        'node-exports-info'
+      ]);
+    }
   });
 });
