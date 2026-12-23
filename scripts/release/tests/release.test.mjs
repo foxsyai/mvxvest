@@ -297,7 +297,9 @@ describe('what release.mjs reads from the commit', () => {
     assert.equal(main.address, 'erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu');
     assert.equal(main.owner, 'erd1qqqqqqqqqqqqqpgqe7jmywfkh74cam8uqnt762c54zuqgp6r6qlsul78u3');
     assert.deepEqual(main.collections, { claim: 'VESTKEY-f56bea', cancel: 'VESTCANCEL-ae94f5' });
-    assert.ok(main.codeHashes.includes('0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246'));
+    // The newest contract version, first in CHANGELOG.md: it is listed before the owners' vote and after it.
+    const newest = readFileSync(join(REPO, 'CHANGELOG.md'), 'utf8').match(/code hash `([0-9a-f]{64})`/)?.[1];
+    assert.ok(newest && main.codeHashes.includes(newest), `config.mainnet.ts does not list ${newest}`);
     const dev = configFacts(readFileSync(join(REPO, 'dapp', 'src', 'config', 'config.devnet.ts'), 'utf8'), 'devnet');
     assert.deepEqual(dev.collections, { claim: 'VESTKEY-8f217c', cancel: 'VESTCANCEL-bd731d' });
     const commented = "contractAddress = 'erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu';\ncontractCodeHashes = [\n  // '" + '1'.repeat(64) + "'\n  '" + '2'.repeat(64) + "'\n];\nkeyCollections = { claim: 'VESTKEY-f56bea', cancel: 'VESTCANCEL-ae94f5' };\nownerMultisig: string = 'erd1qqqqqqqqqqqqqpgqe7jmywfkh74cam8uqnt762c54zuqgp6r6qlsul78u3';";
