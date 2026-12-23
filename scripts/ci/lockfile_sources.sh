@@ -28,6 +28,7 @@
 #   6. any .npmrc and any pnpmfile (a hook can change the registries);
 #   7. a pnpm-workspace.yaml with a setting other than those in SETTINGS below, or none at all: pnpm would then take
 #      the settings of one in a folder above. A new setting is added there, after a look at what it does;
+#      auditConfig only tells `pnpm audit` which advisories to pass over;
 #   8. a package.json with settings for pnpm (its `pnpm` key), or one that cannot be read.
 #
 # What it cannot tell: that the locked version is the one the ranges would resolve to. An older version of the same
@@ -42,7 +43,7 @@
 set -euo pipefail
 export LC_ALL=C
 
-SETTINGS="allowBuilds minimumReleaseAge overrides"
+SETTINGS="allowBuilds auditConfig minimumReleaseAge overrides"
 
 # Prints `line:text` for every line that is not in a shape, or not at a place, that pnpm writes (4, 5).
 shapes() {
