@@ -72,5 +72,9 @@ endpoint, mapped to the tests that check it. Run them with
 | schedule validation | `schedule_math::validate_*` |
 | each token and the returned keys leave in separate transfers; a refused token bounces alone (version 4) | `audit5_contract_separate_transfers::*`, `audit5_contract_go_vm`, `audit5_redteam_bounced_claim_all::*` |
 | an upgrade from the real version 3 code keeps every byte, with vestings in every state | `audit5review_contract_go_vm`, `go_vm_test::v4_upgrade_from_v3` |
+| an upgrade from the real version 4 code: its vestings and keys claim and cancel with the same transfers; a total version 4 took is refused (version 5) | `go_vm_test::v5_upgrade_from_v4` |
+| `create` and each entry of `createBatch` refuse a total longer than 100 bytes; the largest total one transfer carries pays to the unit; a claim of several such keys at once is refused whole and each pays alone (version 5, A6-FND-02) | `audit6_funds_fnd_02::*` |
+| the oversized entry wherever it stands in a batch of 3 or 49; a cancel of several maximum totals refused whole, each alone refunding; the token fee of the largest batches at the highest fee in one transfer; a version 4 vesting above 100 bytes still claims and cancels after the upgrade (version 5's audit) | `v5audit_go_vm::*` |
+| the compiled releases the upgrade tests start from are the code mainnet ran (versions 1, 3 and 4) | `scripts/src/contract_wasm_files.test.ts` |
 | every entry point against every caller and payment shape | `audit5_auth_matrix::*`, `audit5_auth_go_vm` |
 | the fifth audit's money walk and every second of a cancel | `audit5_money_random_walk`, `audit5_money_cancel_boundaries::*`, `audit5_money_go_vm` |

@@ -1,0 +1,1465 @@
+{
+  "name": "version 5's audit: createBatch refuses the whole batch wherever the entry of 2^800 units stands (first, middle, last; 3 entries and the 49 a batch may hold), with no key minted and nothing taken",
+  "steps": [
+    {
+      "step": "setState",
+      "accounts": {
+        "address:owner": {
+          "nonce": "1",
+          "balance": "0"
+        },
+        "address:creator": {
+          "nonce": "1",
+          "balance": "0",
+          "esdt": {
+            "str:BIG-a1b2c3": "0x0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "address:alice": {
+          "nonce": "0",
+          "balance": "0"
+        },
+        "address:bob": {
+          "nonce": "0",
+          "balance": "0"
+        },
+        "sc:mvxvest": {
+          "nonce": "0",
+          "balance": "0",
+          "code": "mxsc:../output/mvxvest.mxsc.json",
+          "codeMetadata": "0x0500",
+          "owner": "address:owner",
+          "storage": {
+            "str:claimKey": "str:VESTKEY-123456",
+            "str:cancelKey": "str:VESTCANCEL-123456"
+          },
+          "esdt": {
+            "str:VESTKEY-123456": {
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn",
+                "ESDTRoleNFTUpdate"
+              ],
+              "lastNonce": "0"
+            },
+            "str:VESTCANCEL-123456": {
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn"
+              ],
+              "lastNonce": "0"
+            }
+          }
+        }
+      },
+      "currentBlockInfo": {
+        "blockTimestamp": "1767225600"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "batch-of-3-entry-1-too-large",
+      "comment": "3 entries, the one of 2^800 units is number 1: the whole batch is refused",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "createBatch",
+        "arguments": [
+          "false",
+          "str:big",
+          "address:bob",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0"
+        ],
+        "gasLimit": "600,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-created-after-3-1",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "batch-of-3-entry-2-too-large",
+      "comment": "3 entries, the one of 2^800 units is number 2: the whole batch is refused",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "createBatch",
+        "arguments": [
+          "false",
+          "str:big",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:bob",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0"
+        ],
+        "gasLimit": "600,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-created-after-3-2",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "batch-of-3-entry-3-too-large",
+      "comment": "3 entries, the one of 2^800 units is number 3: the whole batch is refused",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "createBatch",
+        "arguments": [
+          "false",
+          "str:big",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:bob",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0"
+        ],
+        "gasLimit": "600,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-created-after-3-3",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "batch-of-49-entry-1-too-large",
+      "comment": "49 entries, the one of 2^800 units is number 1: the whole batch is refused",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "createBatch",
+        "arguments": [
+          "false",
+          "str:big",
+          "address:bob",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0"
+        ],
+        "gasLimit": "600,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-created-after-49-1",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "batch-of-49-entry-25-too-large",
+      "comment": "49 entries, the one of 2^800 units is number 25: the whole batch is refused",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "createBatch",
+        "arguments": [
+          "false",
+          "str:big",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:bob",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0"
+        ],
+        "gasLimit": "600,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-created-after-49-25",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "batch-of-49-entry-49-too-large",
+      "comment": "49 entries, the one of 2^800 units is number 49: the whole batch is refused",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "createBatch",
+        "arguments": [
+          "false",
+          "str:big",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:alice",
+          "1",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0",
+          "address:bob",
+          "0x0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767225600|u8:0"
+        ],
+        "gasLimit": "600,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0x01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "nothing-created-after-49-49",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getVestingCount",
+        "arguments": []
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "checkState",
+      "comment": "no key was minted and nothing was taken",
+      "accounts": {
+        "address:creator": {
+          "nonce": "*",
+          "balance": "0",
+          "esdt": {
+            "str:BIG-a1b2c3": "0x0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "storage": {},
+          "code": ""
+        },
+        "sc:mvxvest": {
+          "nonce": "*",
+          "balance": "0",
+          "esdt": {
+            "str:VESTKEY-123456": {
+              "lastNonce": "0",
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn",
+                "ESDTRoleNFTUpdate"
+              ]
+            },
+            "str:VESTCANCEL-123456": {
+              "lastNonce": "0",
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn"
+              ]
+            }
+          },
+          "storage": {
+            "str:claimKey": "str:VESTKEY-123456",
+            "str:cancelKey": "str:VESTCANCEL-123456"
+          },
+          "code": "*",
+          "owner": "address:owner"
+        },
+        "+": ""
+      }
+    }
+  ]
+}

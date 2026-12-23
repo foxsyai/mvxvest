@@ -334,6 +334,20 @@ What the second perform measured:
 
 The least that works is therefore about 79.9M (64.34M + 6.46M + 9.14M); the tool's 85.0M is 1.06 times that. A limit between the multisig's need and that least would pass the multisig and fail in the contract's shard, which uses the action up. After the upgrade the contract's code hash is still `0e9ebff7…04246`; it is upgradeable, readable and not payable; the multisig still owns it. The four transactions cost 0.0017 xEGLD.
 
+## Version 5 on mainnet: the runbook
+
+Not carried out yet. Version 5 adds one check to `create` and `createBatch` (CHANGELOG.md). Its own audit was done on 23 Dec 2026 ([report](reviews/2026-12-23-fable-audit-v5.md)); next comes a rehearsal through mvxvest's devnet contract and its 2 of 2 multisig, recorded here as for version 4. Every step on mainnet needs Sebastian's go and the vote is the owners'. Every signing step works from a phone: mvxsafe.io in the phone's browser, signed with xPortal.
+
+**The release:** the reproducible build of the merged commit, 29,521 bytes, code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70` (CHANGELOG.md). Each signer derives it alone, with the command in [Build](#1-build) or from CI's "Reproducible build" step, never from another signer's message. If the contract changes after the audit, this changes and the rehearsal is repeated.
+
+1. **The site comes first:** a signed release whose configs list both hashes ([RELEASING.md](RELEASING.md)), so the site shows no banner after the vote. Nothing in the site depends on the new check: the site pays the total and its token fee as one transfer, which the protocol itself refuses above 100 bytes before the contract runs, under version 4 as under version 5. It simulates each creation first, so such a refusal comes back before anything is signed.
+2. **Deploy the source** from a shard 1 wallet: the release's `mvxvest.wasm`, not upgradeable, no arguments. A deploy is charged its whole gas limit, so simulate it: version 4's source took 117.23M (about 0.09 EGLD) on 1 Nov 2026, before VM hardening v1. The devnet rehearsal measures version 5's again. Read back `/accounts/<source>?fields=codeHash,shard,isUpgradeable`: the release hash, shard 1, not upgradeable.
+3. **Propose, check, sign** as for version 4: target `erd1…gmllsu`, metadata 0500, source hash green against the pasted release hash, source not upgradeable, shard 1.
+4. **Perform** with at least 85,134,560 gas: 7.5M for the multisig, 58,807,000 for the 59,063 bytes of call data (`upgradeContract@<code in hex>@0500`, since VM hardening v1), 11,827,560 for the upgrade and 7M held for the callback. `scripts/src/multisig.ts` computes it; mvxsafe.io's plan counts the call data too. A perform that fails in the contract's shard uses the action up.
+5. **Verify on chain:** the code hash is the release's; the owner is still the multisig, the contract upgradeable, readable and not payable; `getLimits` 49/32, `getTokenFee` 10, `getFee` 10^17, `isCreationPaused` false, `isKeyStamping` true; `getVestingCount` and every `getVesting` unchanged; no `getVesting` total longer than 100 bytes (version 4 could take one until the vote; version 5 does not free it); `getTokenTotals`, `getSurplus` and `getDeficit` unchanged for each token held.
+6. **A first creation:** create a small vesting through the site and claim it once. The new check only refuses totals of 2^800 units or more, so nothing else may differ.
+7. **Afterwards:** remove version 4's hash from both configs and ship the site again as a signed release; README, CONTRACT_SPEC, CHANGELOG and MAINNET say version 5 is live, DECISIONS #12, BACKLOG and the sixth audit's report (docs/reviews/2026-12-05-fable-audit-6.md) that A6-FND-02 is closed on mainnet.
+
 ## Upgrades
 
 `scripts/src/deploy.ts upgrade` on devnet; a multisig proposal on mainnet.

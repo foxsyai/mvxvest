@@ -8,6 +8,13 @@ alone (the fifth audit's RT-1). It also keeps a key's `metadata` through the sta
 for any amount (KEYS-1). No
 stored layout, endpoint or view changes.
 
+**Version 5** is built and audited ([its audit](reviews/2026-12-23-fable-audit-v5.md), 23 December
+2026), not live yet: it waits for a devnet rehearsal and the owners' vote. It
+differs from version 4 in one check: `create` and `createBatch` refuse a total
+longer than 100 bytes, more than one transfer can carry (the sixth audit's
+A6-FND-02, section 5). No stored
+layout, endpoint, view, event or transfer changes.
+
 Version 2 ran from 14 to 22 October. Version 3 differs from version 2 in what a claim key
 shows: a cancelable vesting's claim key says so in its name; each claim that
 pays rewrites the returned key's name and attributes with what has been
@@ -120,8 +127,9 @@ collection, for a cancelable vesting) is not issued; nothing is paid; a
 payment is not fungible; two different ESDTs are paid; the EGLD does not equal
 the EGLD fee exactly or the payment is not exactly the total plus the fees; the
 beneficiary is the zero address or the contract; the label
-is longer than 64 bytes; the schedule is invalid (section 1); the schedule ends
-more than 30 years ahead.
+is longer than 64 bytes; the total is longer than 100 bytes (2^800 units or
+more, version 5: section 5); the schedule is invalid (section 1); the schedule
+ends more than 30 years ahead.
 
 ### `createBatch(cancelable, label, entries) -> ids`
 
@@ -260,18 +268,22 @@ every payout is booked, while `getSurplus` stops at 0) and `isKeyStamping`.
   fee-paying creation fails. A wallet frozen for a token bounces that token in
   another shard: since version 4 the holder keeps the key and each later claim
   pays that token into surplus until the issuer lifts the freeze.
-  **One known exception, closed at the next contract upgrade** (sixth audit,
-  A6-FND-02): `create` accepts a total longer than 100 bytes, more than 2^800
-  units, which only a token minted for the purpose can hold. It comes in as
-  two transfers, but a claim or a cancel pays each token in one transfer and
-  the protocol refuses one of more than 100 bytes. What that vesting still
-  owes can then stay locked for good, booked as owed, so `recoverSurplus`
-  cannot return it either; nobody else's money is touched. Version 4 is not
-  upgraded for it alone ([DECISIONS.md](DECISIONS.md) #12): the next upgrade
-  makes `create` refuse such a total. Until then the test
-  `finding_create_refuses_a_total_no_transfer_can_pay`
-  (`contracts/vesting/tests/audit6_funds_fnd_02.rs`) is ignored with that
-  reason.
+  **A total no transfer can pay** (sixth audit, A6-FND-02): the protocol
+  carries at most 100 bytes of a token in one transfer. A claim or a cancel
+  pays each token in one transfer. Version 5 therefore refuses, in
+  `create` and in each entry of `createBatch`, a total longer than 100 bytes
+  (2^800 units or more, which only a token minted for the purpose can hold).
+  Version 4 accepts one when it is paid in two transfers; what such a vesting
+  still owes can then stay locked for good, booked as owed, so
+  `recoverSurplus` cannot return it either. Nobody else's money is touched.
+  On 23 Dec 2026 no such vesting existed on mainnet (the longest of its 12
+  totals was 11 bytes); version 4 can still take one until the upgrade, so
+  the runbook reads every total again before the vote's result is recorded.
+  Payouts of one token from several keys are merged, so a claim or a cancel
+  of several vestings that large at once can still go above 100 bytes: the
+  network refuses it whole, nothing is booked and each key still claims (or
+  cancels) alone. For a claim the dApp offers to send half of the set
+  (section 3).
 - **Tokens with special roles:** ESDT has no transfer fees, so the amount
   received is the amount sent. A token whose issuer can freeze, wipe or pause
   it (or that has a transfer role) can still be blocked by its issuer; the

@@ -14,6 +14,7 @@ pub const ERR_BAD_BENEFICIARY: &str = "beneficiary cannot be the zero address or
 pub const ERR_LABEL_TOO_LONG: &str = "label too long";
 pub const ERR_BATCH_SIZE: &str = "batch size out of range";
 pub const ERR_TOO_FAR: &str = "schedule ends too far in the future";
+pub const ERR_TOTAL_TOO_LARGE: &str = "total too large for one transfer";
 
 // Schedule
 pub const ERR_ZERO_TOTAL: &str = "total must be more than zero";

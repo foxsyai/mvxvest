@@ -239,7 +239,8 @@ where
     /// token, and the EGLD fee (`getFee`) in EGLD. For an EGLD vesting, pay 
     /// all three in EGLD. The total is explicit so that a fee change between 
     /// preview and signing makes the transaction fail instead of changing the 
-    /// vesting. 
+    /// vesting. Refuses a total longer than 100 bytes (2^800 units or more), 
+    /// more than one transfer can carry (version 5). 
     pub fn create<
         Arg0: ProxyArg<ManagedAddress<Env::Api>>,
         Arg1: ProxyArg<BigUint<Env::Api>>,
@@ -267,7 +268,8 @@ where
     /// Creates one vesting per entry, all of the same token, the same 
     /// cancelability and the same label. Pay the sum of the totals plus the 
     /// token fee of each vesting, and the EGLD fee for each vesting. Returns 
-    /// the ids, in the order of the entries. 
+    /// the ids, in the order of the entries. Refuses the whole batch when one 
+    /// total is longer than 100 bytes, as `create` does (version 5). 
     pub fn create_batch<
         Arg0: ProxyArg<bool>,
         Arg1: ProxyArg<ManagedBuffer<Env::Api>>,

@@ -86,7 +86,7 @@
         "gas": "*",
         "refund": "*",
         "out": [],
-        "message": "*"
+        "message": "str:total too large for one transfer"
       }
     },
     {

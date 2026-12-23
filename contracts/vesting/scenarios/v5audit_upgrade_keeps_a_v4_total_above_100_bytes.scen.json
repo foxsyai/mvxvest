@@ -1,0 +1,384 @@
+{
+  "name": "version 5's audit, control: a vesting version 4 took with a total above 100 bytes (1.5 x 2^800, linear) still claims and cancels under version 5 while no more than 100 bytes are due at once; version 5 only refuses new ones",
+  "steps": [
+    {
+      "step": "setState",
+      "comment": "the code mainnet runs: scenarios/v4/mvxvest-v4.wasm",
+      "accounts": {
+        "address:owner": {
+          "nonce": "1",
+          "balance": "0"
+        },
+        "address:creator": {
+          "nonce": "1",
+          "balance": "0",
+          "esdt": {
+            "str:BIG-a1b2c3": "0x0300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "address:alice": {
+          "nonce": "0",
+          "balance": "0"
+        },
+        "address:bob": {
+          "nonce": "0",
+          "balance": "0"
+        },
+        "sc:mvxvest": {
+          "nonce": "0",
+          "balance": "0",
+          "code": "file:v4/mvxvest-v4.wasm",
+          "codeMetadata": "0x0500",
+          "owner": "address:owner",
+          "storage": {
+            "str:claimKey": "str:VESTKEY-123456",
+            "str:cancelKey": "str:VESTCANCEL-123456"
+          },
+          "esdt": {
+            "str:VESTKEY-123456": {
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn",
+                "ESDTRoleNFTUpdate"
+              ],
+              "lastNonce": "0"
+            },
+            "str:VESTCANCEL-123456": {
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn"
+              ],
+              "lastNonce": "0"
+            }
+          }
+        }
+      },
+      "currentBlockInfo": {
+        "blockTimestamp": "1767225600"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "v4-takes-a-total-above-100-bytes",
+      "comment": "1.5 x 2^800 units, 101 bytes, paid as two entries of 100 bytes; linear over 1000 seconds, cancelable",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "create",
+        "arguments": [
+          "address:alice",
+          "0x0180000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767226600|u8:0",
+          "true",
+          "str:big"
+        ],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      "expect": {
+        "status": "0",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [
+          "1"
+        ]
+      }
+    },
+    {
+      "step": "setState",
+      "currentBlockInfo": {
+        "blockTimestamp": "1767225850"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "v4-claim-a-quarter",
+      "comment": "a quarter, 100 bytes, in one transfer",
+      "tx": {
+        "from": "address:alice",
+        "to": "sc:mvxvest",
+        "function": "claim",
+        "arguments": [],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:VESTKEY-123456",
+            "nonce": "1",
+            "value": "1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "0",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": []
+      }
+    },
+    {
+      "step": "setState",
+      "currentBlockInfo": {
+        "blockTimestamp": "1767225900"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "upgrade-to-v5",
+      "tx": {
+        "from": "address:owner",
+        "to": "sc:mvxvest",
+        "function": "upgradeContract",
+        "arguments": [
+          "mxsc:../output/mvxvest.mxsc.json",
+          "0x0500"
+        ],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0"
+      },
+      "expect": {
+        "status": "0",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": []
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "v5-view-of-the-v4-vesting",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getClaimable",
+        "arguments": [
+          "1"
+        ]
+      },
+      "expect": {
+        "out": [
+          "0x13333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "setState",
+      "currentBlockInfo": {
+        "blockTimestamp": "1767226100"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "v5-claim-of-the-v4-vesting",
+      "comment": "another quarter under version 5: the check is on new vestings only",
+      "tx": {
+        "from": "address:alice",
+        "to": "sc:mvxvest",
+        "function": "claim",
+        "arguments": [],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:VESTKEY-123456",
+            "nonce": "1",
+            "value": "1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "0",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": []
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "v5-cancel-of-the-v4-vesting",
+      "comment": "the unvested half, 0.75 x 2^800, 100 bytes, goes back in one transfer",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "cancel",
+        "arguments": [],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:VESTCANCEL-123456",
+            "nonce": "1",
+            "value": "1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "0",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": []
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "v5-refuses-the-same-total-again",
+      "comment": "what version 4 took at the start is refused now",
+      "tx": {
+        "from": "address:creator",
+        "to": "sc:mvxvest",
+        "function": "create",
+        "arguments": [
+          "address:alice",
+          "0x0180000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "u64:1767225600|u64:1767225600|biguint:0|u64:1767226600|u8:0",
+          "true",
+          "str:big"
+        ],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          {
+            "tokenIdentifier": "str:BIG-a1b2c3",
+            "value": "0xc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      "expect": {
+        "status": "4",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": [],
+        "message": "str:total too large for one transfer"
+      }
+    },
+    {
+      "step": "scCall",
+      "id": "v5-last-claim",
+      "comment": "nothing more after the cancel: the key finishes and burns",
+      "tx": {
+        "from": "address:alice",
+        "to": "sc:mvxvest",
+        "function": "claim",
+        "arguments": [],
+        "gasLimit": "100,000,000",
+        "gasPrice": "0",
+        "esdtValue": [
+          {
+            "tokenIdentifier": "str:VESTKEY-123456",
+            "nonce": "1",
+            "value": "1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "0",
+        "logs": "*",
+        "gas": "*",
+        "refund": "*",
+        "out": []
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "no-deficit",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getDeficit",
+        "arguments": [
+          "str:BIG-a1b2c3"
+        ]
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "scQuery",
+      "id": "no-surplus",
+      "tx": {
+        "to": "sc:mvxvest",
+        "function": "getSurplus",
+        "arguments": [
+          "str:BIG-a1b2c3"
+        ]
+      },
+      "expect": {
+        "out": [
+          "0"
+        ],
+        "status": "0"
+      }
+    },
+    {
+      "step": "checkState",
+      "comment": "alice holds the vested half, the creator the rest: nothing left in the contract",
+      "accounts": {
+        "address:alice": {
+          "nonce": "*",
+          "balance": "0",
+          "esdt": {
+            "str:BIG-a1b2c3": "0xc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "storage": {},
+          "code": ""
+        },
+        "address:creator": {
+          "nonce": "*",
+          "balance": "0",
+          "esdt": {
+            "str:BIG-a1b2c3": "0x0240000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "storage": {},
+          "code": ""
+        },
+        "sc:mvxvest": {
+          "nonce": "*",
+          "balance": "0",
+          "esdt": {
+            "str:VESTKEY-123456": {
+              "lastNonce": "1",
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn",
+                "ESDTRoleNFTUpdate"
+              ]
+            },
+            "str:VESTCANCEL-123456": {
+              "lastNonce": "1",
+              "roles": [
+                "ESDTRoleNFTCreate",
+                "ESDTRoleNFTBurn"
+              ]
+            }
+          },
+          "storage": "*",
+          "code": "mxsc:../output/mvxvest.mxsc.json",
+          "owner": "address:owner"
+        },
+        "+": ""
+      }
+    }
+  ]
+}
