@@ -10,7 +10,7 @@ Launched on 12 October 2026 with [scripts/src/mainnet.ts](../scripts/src/mainnet
 | Owner | the mvxsafe multisig `erd1qqqqqqqqqqqqqpgqe7jmywfkh74cam8uqnt762c54zuqgp6r6qlsul78u3`, quorum 2 of 3 |
 | Claim keys | `VESTKEY-f56bea` (MvxVestClaimKey), green image `https://mvxvest.io/nft/claim-key-2.png` / `.svg` |
 | Cancel keys | `VESTCANCEL-ae94f5` (MvxVestCancelKey), red image `https://mvxvest.io/nft/cancel-key.png` / `.svg` |
-| Fees | Since 14 Oct 2026: 0.1% of each vesting in its own token, paid on top and sent to the multisig (`setTokenFee 10`), plus 0.1 EGLD per vesting (`setFee`). Free before. |
+| Fees | Since 14 Oct 2026: 0.1% of each vesting in its own token, paid on top and sent to the multisig (`setTokenFee 10`), plus 0.1 EGLD per vesting (`setFee`). Free before and from 10 to 19 Dec 2026, when [both were voted to 0](#the-fees-off-then-on-again-10-and-19-december-2026). |
 
 Both collections are owned by the contract. They cannot be frozen, wiped or paused. The NFT create role cannot be transferred. Holders cannot burn keys.
 
@@ -160,6 +160,19 @@ The contract was upgraded to version 4 by a vote of the owner multisig through m
 - the fee (0.1 EGLD), the token fee (10), the fees accrued (0.1 EGLD), the pause flag (off) and the stamp (on) are unchanged.
 
 **The first claim on version 4 (2 Nov 2026).** `erd1u05m…gw5esx` claimed the rest of vesting #3 (`b1ffffd4d5f4fd5f29f4b4a88d8d1148fa34b19c3d86f33031fdba0f96b28a67`, 6.05M gas of 8.50M). It paid 0.036083333333333334 EGLD and burned `VESTKEY-f56bea-03` as a last claim does. With the claim of 22 Oct that is exactly the 0.05 EGLD vested. After it the contract holds 76.222222222222222223 FOXSY and 0.1 EGLD, the fees accrued; surplus and deficit 0 for both.
+
+## The fees off, then on again (10 and 19 December 2026)
+
+The owner multisig voted both fees to 0 on 10 December and back to the same values on 19 December. Proposed by `erd1u05m…gw5esx`; signed and carried out by `erd1q83m…r3s7j4`. Each perform called the contract and got `@00` back. The code did not change: version 4 throughout.
+
+| Vote | Propose | Sign | Perform |
+|---|---|---|---|
+| `setFee 0`, safe action #7, 10 Dec | `8fb629ce2e6ce60d3b207321e0005ec8092f3358d452078ac38b691a386d3425` | `e9e87f9cc4fbf16852b54a975b7a7d8b71b0b07a496f80019b521c7081e5d8fb` | `71480adafbea1613b71a7b71e97cda4128c3b2c8d583b8654d18fbdc89b436bd` (19.55M) |
+| `setTokenFee 0`, safe action #8, 10 Dec | `e6b96e4f775db63ca0ec240ffaeca83a128a633e8621e9732243e14364d51a9a` | `52613511378c70a39edfec431ccd2dc32a677d553d03cd948558ab90473c1104` | `729509dde954b9f37b274cbda6ac0e4db93ce3c7def5619e1381da456fa7f1d2` (19.55M) |
+| `setFee 0.1` EGLD, safe action #9, 19 Dec | `880760dedb5dcc9f96587f786599321e1756a283974e0992b5bb50857af0de6e` | `35080b1b96e18efa0f39a48be160d96e2e73986fa7963ee7a12b3cb4c012d5b5` | `1a564e1bb79d70861d3adbc69fbcab2bcb8dfe9f4f2d55a404425582dbe48ba4` (19.65M) |
+| `setTokenFee 10` (0.1%), safe action #10, 19 Dec | `a20c984996ba4ad73625e4c11229cba34a0dd621c10f85c0bc0f6a2ab71cc7b9` | `12a6f2653e55de1337b05495ab390876639a9ee94e0e65348192cd31a04316b6` | `dda7a7787221e8608ba5108dbd46ff7bf7fd484a750d1627913250e800def78e` (19.55M) |
+
+The contract charged no fee for a creation from 16:04 UTC on 10 December to 16:48 UTC on 19 December. Read on 23 December: `getFee` 100000000000000000 and `getTokenFee` 10.
 
 ## Version 5 (23 December 2026)
 
