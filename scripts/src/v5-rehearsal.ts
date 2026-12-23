@@ -50,6 +50,14 @@ async function tokenBalance(address: Address, token: string): Promise<bigint> {
   return BigInt(((await response.json()) as { balance: string }).balance);
 }
 
+/** Whether the chain lets this wallet mint the token: a role set twice is refused, so a rerun asks first. */
+async function mayMint(address: Address, token: string): Promise<boolean> {
+  const response = await fetch(`${api()}/accounts/${address.toBech32()}/roles/tokens/${token}`);
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`The API answered ${response.status} for the roles of ${token}.`);
+  return ((await response.json()) as { role?: { canLocalMint?: boolean } }).role?.canLocalMint === true;
+}
+
 /** A creation that has fully vested. What one transfer cannot carry goes in as two entries of the token. */
 async function creation(options: { beneficiary: Address; total: bigint; token: string; label: string; gasLimit?: bigint }) {
   const [fee] = await query("getFee");
@@ -120,17 +128,21 @@ async function token() {
   }
   console.log(`test token ${bigToken()}`);
   if ((await tokenBalance(owner.address, bigToken())) <= LARGEST) {
-    await send(
-      "allow the owner to mint it",
-      await management.createTransactionForSettingSpecialRoleOnFungibleToken(owner, owner.getNonceThenIncrement(), {
-        user: owner.address,
-        tokenIdentifier: bigToken(),
-        addRoleLocalMint: true,
-        addRoleLocalBurn: false,
-        addRoleESDTTransferRole: false,
-        gasLimit: 60_000_000n,
-      }),
-    );
+    if (await mayMint(owner.address, bigToken())) {
+      console.log("the owner may mint it already");
+    } else {
+      await send(
+        "allow the owner to mint it",
+        await management.createTransactionForSettingSpecialRoleOnFungibleToken(owner, owner.getNonceThenIncrement(), {
+          user: owner.address,
+          tokenIdentifier: bigToken(),
+          addRoleLocalMint: true,
+          addRoleLocalBurn: false,
+          addRoleESDTTransferRole: false,
+          gasLimit: 60_000_000n,
+        }),
+      );
+    }
     await send(
       "mint as much again",
       await management.createTransactionForLocalMinting(owner, owner.getNonceThenIncrement(), {
