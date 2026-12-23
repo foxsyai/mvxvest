@@ -532,7 +532,8 @@ if (phase(22, 22)) {
   await go('/t/FOXSY-5d5f3e', MAINNET);
   await until(hasText, 'The issuer of FOXSY', 'the issuer notice', 120000);
   await page.waitForTimeout(1500);
-  await shot('22-issuer', 'The issuer of FOXSY');
+  // From the title down: the mint role's line can stand above the issuer's.
+  await shot('22-issuer', 'FOXSY');
 }
 
 await say('All pictures taken. You can close the window.', 'ok');
