@@ -17,7 +17,7 @@
 // session, when a test on a phone needs it.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const dapp = join(__dirname, '../..');
@@ -41,6 +41,12 @@ const atLeast = (version: number[], min: number[]) =>
  * of its own since Vite is an ES module.
  */
 const resolvedServerHosts = (): { server: unknown; preview: unknown } => {
+  // plugin-basic-ssl writes its dev certificate under the cache folder: take
+  // away what this run made, and keep a developer's own certificate.
+  const made = [
+    join(dapp, 'node_modules/.vite'),
+    join(dapp, 'node_modules/.vite/basic-ssl')
+  ].find((folder) => !existsSync(folder));
   const script = [
     "import { resolveConfig } from 'vite';",
     "const config = await resolveConfig({ logLevel: 'silent' }, 'serve');",
@@ -49,20 +55,52 @@ const resolvedServerHosts = (): { server: unknown; preview: unknown } => {
     '  preview: config.preview.host ?? null',
     '}));'
   ].join('\n');
-  const out = execFileSync(
-    process.execPath,
-    ['--input-type=module', '-e', script],
-    { cwd: dapp, encoding: 'utf8', timeout: 60_000 }
-  );
-  return JSON.parse(out);
+  try {
+    const out = execFileSync(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: dapp, encoding: 'utf8', timeout: 60_000 }
+    );
+    return JSON.parse(out);
+  } finally {
+    if (made) rmSync(made, { recursive: true, force: true });
+  }
 };
 
+/** The advisory's ranges, each from its first version to its fix. */
+const AFFECTED = [
+  [
+    [4, 0, 0],
+    [6, 4, 6]
+  ],
+  [
+    [7, 0, 0],
+    [7, 3, 8]
+  ],
+  [
+    [8, 0, 0],
+    [8, 1, 7]
+  ],
+  [
+    [8, 2, 0],
+    [8, 2, 5]
+  ],
+  [
+    [8, 3, 0],
+    [8, 3, 7]
+  ]
+];
+
 describe('Vite GHSA-p4f5-76q4-ffq7: the dev server', () => {
-  it('runs on vite 8.1.7 or later', () => {
+  it('runs on a vite the advisory does not name', () => {
     const versions = versionsOf('vite');
     expect(versions.length).toBeGreaterThan(0);
     const unpatched = versions
-      .filter((version) => !atLeast(version, [8, 1, 7]))
+      .filter((version) =>
+        AFFECTED.some(
+          ([from, fix]) => atLeast(version, from) && !atLeast(version, fix)
+        )
+      )
       .map((version) => version.join('.'));
     expect(unpatched).toEqual([]);
   });
@@ -73,4 +111,15 @@ describe('Vite GHSA-p4f5-76q4-ffq7: the dev server', () => {
       preview: 'localhost'
     });
   }, 60_000);
+
+  it('is opened to the network by no script of package.json', () => {
+    const { scripts } = JSON.parse(
+      readFileSync(join(dapp, 'package.json'), 'utf8')
+    ) as { scripts: Record<string, string> };
+    expect(
+      Object.entries(scripts).filter(([, command]) =>
+        /(^|\s)--host(\s|=|$)/.test(command)
+      )
+    ).toEqual([]);
+  });
 });
