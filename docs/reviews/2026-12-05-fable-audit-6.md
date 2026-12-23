@@ -17,7 +17,7 @@ The rule of every round: a finding is a test that fails on the audited code; exa
 - **One Critical, A6-SGN-02: the box on Create could show other addresses than the ones the site built.** A crafted file could make the box show lines to two addresses while the vestings went to two others: a bare carriage return, invisible characters or a long run of spaces made the box and the importer read different lines. Creating needs the creator to paste that file and sign. Fixed: the site reads exactly the lines the box shows and lists every address and amount in a table under the box and in the review.
 - **Four High.** The guides' Ledger check rested on a wrong figure for the Nano S Plus and Nano X (A6-SGN-01). The site said who controls the contract from constants and never asked the chain (A6-FRK-01). One crafted lockfile line could make a frozen install fetch a package from any address (A6-RED-01). All three are fixed. The fourth, A6-OPS-01, was about the web server's accounts; the owner changed the server on 8 Dec 2026.
 - **A protocol change broke the owners' upgrade.** Since MultiversX's VM hardening on 3 December, the multisig's perform of an upgrade needs about 85M gas; the tools' 26.3M would fail (A6-PRO-01). No upgrade was attempted. The tools now count the new charge, rehearsed on devnet.
-- **The contract is unchanged.** One Low finding in it (A6-FND-02) waited for the next contract upgrade; version 5, built on 23 Dec 2026, closes it (CHANGELOG.md).
+- **The contract is unchanged.** One Low finding in it (A6-FND-02) waited for the next contract upgrade; version 5, live on mainnet since 23 Dec 2026, closes it (CHANGELOG.md).
 
 ## Signing and the site
 
@@ -59,7 +59,7 @@ The rule of every round: a finding is a test that fails on the audited code; exa
 | A6-FND-05, A6-FRK-12 | Low | The launch tool could hand the contract to a multisig one wallet can upgrade. It handed it over only after it was open. | Refused; the hand-over happens while paused. |
 | A6-FND-03 | Low | The README's list of owner powers was incomplete. | Complete. |
 | A6-PRO-03 | Low | The release hash a signer derives alone followed a builder cache any earlier build can change. | The cache is emptied around the reproducible build. |
-| A6-FND-02 | Low | `create` accepts a total over 100 bytes that no transfer can pay out. Only a token minted past that size reaches it. | Closed by version 5 (built 23 Dec 2026, live once the owners vote it): `create` and each entry of `createBatch` refuse such a total; the test runs again ([CONTRACT_SPEC.md](../CONTRACT_SPEC.md) section 5, [CHANGELOG.md](../../CHANGELOG.md)). |
+| A6-FND-02 | Low | `create` accepts a total over 100 bytes that no transfer can pay out. Only a token minted past that size reaches it. | Closed by version 5 (live on mainnet since 23 Dec 2026): `create` and each entry of `createBatch` refuse such a total; the test runs again ([CONTRACT_SPEC.md](../CONTRACT_SPEC.md) section 5, [CHANGELOG.md](../../CHANGELOG.md)). |
 
 ## Supply chain, CI and the server
 

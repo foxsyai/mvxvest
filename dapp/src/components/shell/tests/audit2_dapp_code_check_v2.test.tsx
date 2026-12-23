@@ -1,9 +1,9 @@
 // Second audit: the red banner around an upgrade. The site accepts every
 // code hash in `contractCodeHashes`; before an upgrade a config lists the old
 // and the new build, so the banner stays silent on both sides, and shouts
-// for any other code. After the upgrade it lists the new one only: version 4
-// (0e9ebff7…) on both networks since 1 Nov 2026. CI refuses a main that builds to a hash the mainnet config does
-// not list, or whose live hash it lacks.
+// for any other code. After the upgrade it lists the new one only: version 5
+// (4271ff12…) on both networks since 23 Dec 2026. CI refuses a main that builds
+// to a hash the mainnet config does not list, or whose live hash it lacks.
 
 import { act, render, screen } from '@testing-library/react';
 import { contractAddress, contractCodeHashes, ownerMultisig } from 'config';
@@ -26,12 +26,14 @@ const shown = async () => {
 };
 
 describe('safe: the code check across the upgrade (devnet config)', () => {
-  it('safe: knows the version devnet runs', () => {
-    // Version 4, upgraded on devnet in its rehearsal of 1 Nov 2026
-    // (DEPLOY.md) and read from the API afterwards.
-    expect(contractCodeHashes).toContain(
-      '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246'
-    );
+  it('safe: knows the version both networks run and no older one', () => {
+    // Version 5, installed on devnet and on mainnet on 23 Dec 2026
+    // (DEPLOY.md, MAINNET.md) and read from the API afterwards.
+    const version5 =
+      '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
+    expect(contractCodeHashes).toEqual([version5]);
+    const mainnet = jest.requireActual('config/config.mainnet');
+    expect(mainnet.contractCodeHashes).toEqual([version5]);
   });
 
   it('safe: is silent on every version it lists', async () => {
