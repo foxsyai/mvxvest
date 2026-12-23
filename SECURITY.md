@@ -63,5 +63,5 @@ These are how mvxvest works, not holes. A report that one of them goes further t
 
 ## What has been reviewed
 
-Six adversarial audits by Claude Fable 5.1, in `docs/reviews/`. Each finding was proven (by a test where one fits) and then fixed, accepted or left open, as each report records; the proofs are the `audit_*`, `audit2_*`, `audit3_*`, `audit4_*`, `audit5*` and `audit6*` tests. The deployed code is a reproducible build: rebuild it with the command
+Six adversarial audits by Claude Fable 5.1, in `docs/reviews/`. Each finding was proven (by a test where one fits) and then fixed, accepted or left open, as each report records; the proofs are the `audit_*`, `audit2_*`, `audit3_*`, `audit4_*`, `audit5*` and `audit6*` tests. Contract version 5 had an audit of its own (Claude Fable 5.2, 23 Dec 2026, `docs/reviews/2026-12-23-fable-audit-v5.md`); its proofs are the `v5audit_*` tests. The deployed code is a reproducible build: rebuild it with the command
 in `README.md` and compare the code hash with the one on chain.

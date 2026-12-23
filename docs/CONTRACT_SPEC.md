@@ -8,10 +8,11 @@ alone (the fifth audit's RT-1). It also keeps a key's `metadata` through the sta
 for any amount (KEYS-1). No
 stored layout, endpoint or view changes.
 
-**Version 5** is built, not live yet: it waits for its audit, a devnet
-rehearsal and the owners' vote. It differs from version 4 in one check:
-`create` and `createBatch` refuse a total longer than 100 bytes, which no
-transfer could pay out (the sixth audit's A6-FND-02, section 5). No stored
+**Version 5** is built and audited ([its audit](reviews/2026-12-23-fable-audit-v5.md), 23 December
+2026), not live yet: it waits for a devnet rehearsal and the owners' vote. It
+differs from version 4 in one check: `create` and `createBatch` refuse a total
+longer than 100 bytes, more than one transfer can carry (the sixth audit's
+A6-FND-02, section 5). No stored
 layout, endpoint, view, event or transfer changes.
 
 Version 2 ran from 14 to 22 October. Version 3 differs from version 2 in what a claim key
