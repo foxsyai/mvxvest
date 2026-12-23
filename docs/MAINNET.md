@@ -5,7 +5,7 @@ Launched on 12 October 2026 with [scripts/src/mainnet.ts](../scripts/src/mainnet
 | | |
 |---|---|
 | Contract | `erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu` |
-| Code hash | Version 4 since 1 Nov 2026: `0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246`, the reproducible build (`multiversx/sdk-rust-contract-builder` v12.0.0, by digest). Version 3, 22 Oct to 1 Nov: `65c689b9d0cefdc5e39e2d1f4e7110e0c3da787a8a56dbf163a3d59ce6e6101d`. Version 2, 14 to 22 Oct: `a7acbf22b8fdd8f1e624dfd1354aacae4ccb20c0ef5974e1946704359bab718a`. Version 1, 12 to 14 Oct: `fd32f4e161653fe2f5c5b673dc8f2786d718a21f4ec25b663c365afcf5a67d32`. |
+| Code hash | Version 5 since 23 Dec 2026: `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, the reproducible build (`multiversx/sdk-rust-contract-builder` v12.0.0, by digest). Version 4, 1 Nov to 23 Dec: `0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246`. Version 3, 22 Oct to 1 Nov: `65c689b9d0cefdc5e39e2d1f4e7110e0c3da787a8a56dbf163a3d59ce6e6101d`. Version 2, 14 to 22 Oct: `a7acbf22b8fdd8f1e624dfd1354aacae4ccb20c0ef5974e1946704359bab718a`. Version 1, 12 to 14 Oct: `fd32f4e161653fe2f5c5b673dc8f2786d718a21f4ec25b663c365afcf5a67d32`. |
 | Code metadata | upgradeable, readable, not payable, not payable by smart contracts |
 | Owner | the mvxsafe multisig `erd1qqqqqqqqqqqqqpgqe7jmywfkh74cam8uqnt762c54zuqgp6r6qlsul78u3`, quorum 2 of 3 |
 | Claim keys | `VESTKEY-f56bea` (MvxVestClaimKey), green image `https://mvxvest.io/nft/claim-key-2.png` / `.svg` |
@@ -160,3 +160,25 @@ The contract was upgraded to version 4 by a vote of the owner multisig through m
 - the fee (0.1 EGLD), the token fee (10), the fees accrued (0.1 EGLD), the pause flag (off) and the stamp (on) are unchanged.
 
 **The first claim on version 4 (2 Nov 2026).** `erd1u05m…gw5esx` claimed the rest of vesting #3 (`b1ffffd4d5f4fd5f29f4b4a88d8d1148fa34b19c3d86f33031fdba0f96b28a67`, 6.05M gas of 8.50M). It paid 0.036083333333333334 EGLD and burned `VESTKEY-f56bea-03` as a last claim does. With the claim of 22 Oct that is exactly the 0.05 EGLD vested. After it the contract holds 76.222222222222222223 FOXSY and 0.1 EGLD, the fees accrued; surplus and deficit 0 for both.
+
+## Version 5 (23 December 2026)
+
+The contract was upgraded to version 5 by a vote of the owner multisig through mvxsafe.io, following DEPLOY.md's [version 5 runbook](DEPLOY.md#version-5-on-mainnet-the-runbook). The version closes the sixth audit's A6-FND-02 with one check in `create` and `createBatch`. It was [audited on its own](reviews/2026-12-23-fable-audit-v5.md) and [rehearsed on devnet](DEPLOY.md#version-5-rehearsed-on-devnet-23-dec-2026) first. The site came before the vote: release v0.2.6 accepted both versions, so no page showed the banner.
+
+| Step | By | Transaction | Gas |
+|---|---|---|---|
+| Source deployed: `erd1qqqqqqqqqqqqqpgqfnt2h8v7rs4eyktywndqrjlmrvegjcdq6qlsrsz20s` (shard 1, not upgradeable) | `erd1u05m…gw5esx` | `b4144054a1de2802fd8c98f349de6d6200f2744dcad94a7e3c865365500752f8` | 117.45M, 0.0890 EGLD |
+| Upgrade proposed (safe action #11) | `erd1u05m…gw5esx` | `b56eafde7a8ff8e500ffbb4532479aafafea1ee7d9917be294e40c1723ccf406` | 5.26M |
+| Signed | `erd1q83m…r3s7j4` | `5dfe8fb3aa800f6aa568dad7e5d2cc99b8dd3bceeeb098157778dd690534651d` | 4.19M |
+| Performed | `erd1q83m…r3s7j4` | `ace23cf8d8fa8df0197b921c532ad8671d9cec48601b038b293622f8b32cffd0` | 85.25M, 0.0010 EGLD |
+
+**The code:** code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, 29,521 bytes: the reproducible build of `main` at d401153 (tag `contract-v5`), also built by CI. The live code, read from the gateway and hashed, has the release's hash.
+
+**Checked on chain after the upgrade,** against a reading of the same evening before it:
+- the code hash is the release's; the owner is still the multisig; the contract is still upgradeable, readable and not payable;
+- the vesting count is still 12 and every `getVesting` answers what it did;
+- no total is longer than 100 bytes: the longest is 11;
+- the balances are unchanged: 167,505,091.58 FOXSY and 0.1 EGLD; `getTokenTotals` too; surplus and deficit 0 for both;
+- the limits, the fee (0.1 EGLD), the token fee (10), the pause flag (off) and the stamp (on) are unchanged.
+
+**The first creation and claim on version 5 (the runbook's step 6, the same day).** Vesting #13, 10 FOXSY, was created through mvxvest.io from a wallet in shard 1 with an end already past, so it had vested in full at once (14.87M gas of 18.43M). It paid 10.01 FOXSY and 0.1 EGLD; the token fee of 0.01 FOXSY reached the multisig. One claim paid exactly 10 FOXSY and burned the claim key (6.31M gas of 8.56M). The other 12 vestings did not change.

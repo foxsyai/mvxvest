@@ -13,10 +13,11 @@ Status:
 - **Live on mainnet** since 12 Oct 2026, at [mvxvest.io](https://mvxvest.io).
   The contract is `erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu`,
   owned by a 2-of-3 mvxsafe multisig.
-- **Version 4** since 1 Nov 2026: each token and the returned keys leave a
+- **Version 5** since 23 Dec 2026: a vesting too large for any transfer to pay
+  out is refused when it is created. Each token and the returned keys leave a
   claim in separate transfers, so a token that cannot reach a wallet comes back
-  alone. A claim key's name shows what has been claimed and whether it can be
-  cancelled (since version 3).
+  alone (since version 4). A claim key's name shows what has been claimed and
+  whether it can be cancelled (since version 3).
 - **Audited six times** by Claude Fable 5.1, in adversarial reviews:
   [first audit](docs/reviews/2026-10-13-fable-audit.md),
   [second audit](docs/reviews/2026-10-14-fable-audit-v2.md),

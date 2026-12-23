@@ -371,7 +371,7 @@ The source deploy failed at first, before anything was signed: that day devnet's
 
 ## Version 5 on mainnet: the runbook
 
-Not carried out yet. Version 5 adds one check to `create` and `createBatch` (CHANGELOG.md). Its own audit was done on 23 Dec 2026 ([report](reviews/2026-12-23-fable-audit-v5.md)) and it was [rehearsed on devnet](#version-5-rehearsed-on-devnet-23-dec-2026) the same day. Every step on mainnet needs Sebastian's go and the vote is the owners'. Every signing step works from a phone: mvxsafe.io in the phone's browser, signed with xPortal.
+Carried out on 23 Dec 2026 ([MAINNET.md](MAINNET.md#version-5-23-december-2026)). Version 5 adds one check to `create` and `createBatch` (CHANGELOG.md). Its own audit was done on 23 Dec 2026 ([report](reviews/2026-12-23-fable-audit-v5.md)) and it was [rehearsed on devnet](#version-5-rehearsed-on-devnet-23-dec-2026) the same day. Every step on mainnet needs Sebastian's go and the vote is the owners'. Every signing step works from a phone: mvxsafe.io in the phone's browser, signed with xPortal.
 
 **The release:** the reproducible build of the merged commit, 29,521 bytes, code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70` (CHANGELOG.md). Each signer derives it alone, with the command in [Build](#1-build) or from CI's "Reproducible build" step, never from another signer's message. If the contract changes after the audit, this changes and the rehearsal is repeated.
 

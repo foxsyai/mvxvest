@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 5 (built, audited and rehearsed on devnet 23 Dec 2026, not live yet: the owners' vote to come)
+## Version 5 (mainnet since 23 Dec 2026, audited and rehearsed on devnet the same day)
 
 Its audit: [docs/reviews/2026-12-23-fable-audit-v5.md](docs/reviews/2026-12-23-fable-audit-v5.md).
 
@@ -17,7 +17,7 @@ code hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, 29
   version 4 took above 100 bytes is not refused afterwards: it still claims
   and cancels while no more than 100 bytes are due at once.
 
-## Version 4 (mainnet since 1 Nov 2026, audited and rehearsed on devnet the same day)
+## Version 4 (mainnet 1 Nov to 23 Dec 2026, audited and rehearsed on devnet the same day)
 
 Reproducible build `multiversx/sdk-rust-contract-builder@sha256:879be3d1a7f7f51ac5ff807b15f1d75498d86ed25f54c61650fd616e80bae963`,
 code hash `0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246`, 29,464 bytes. Endpoints, views, events and stored layouts are the same as version 3's.

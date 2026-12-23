@@ -1,20 +1,17 @@
 # Contract specification
 
-The rules the vesting contract implements. **Version 4** is live on mainnet
-since 1 November 2026 (code hash 0e9ebff7…, [MAINNET.md](MAINNET.md)). It differs
-from version 3 in how `claim` and `cancel` pay: each token and the returned keys
+The rules the vesting contract implements. **Version 5** is live on mainnet
+since 23 December 2026 (code hash 4271ff12…, [MAINNET.md](MAINNET.md); [its
+audit](reviews/2026-12-23-fable-audit-v5.md)). It differs from version 4 in one
+check: `create` and `createBatch` refuse a total longer than 100 bytes, more
+than one transfer can carry (the sixth audit's A6-FND-02, section 5). No stored
+layout, endpoint, view, event or transfer changes.
+
+Version 4 ran from 1 November to 23 December. It differs from version 3 in how `claim` and `cancel` pay: each token and the returned keys
 leave in separate transfers, so a token that refuses in another shard bounces
 alone (the fifth audit's RT-1). It also keeps a key's `metadata` through the stamp
 for any amount (KEYS-1). No
 stored layout, endpoint or view changes.
-
-**Version 5** is built, audited ([its audit](reviews/2026-12-23-fable-audit-v5.md), 23 December
-2026) and rehearsed on devnet the same day ([DEPLOY.md](DEPLOY.md)), not live
-yet: it waits for the owners' vote. It
-differs from version 4 in one check: `create` and `createBatch` refuse a total
-longer than 100 bytes, more than one transfer can carry (the sixth audit's
-A6-FND-02, section 5). No stored
-layout, endpoint, view, event or transfer changes.
 
 Version 2 ran from 14 to 22 October. Version 3 differs from version 2 in what a claim key
 shows: a cancelable vesting's claim key says so in its name; each claim that
@@ -274,12 +271,11 @@ every payout is booked, while `getSurplus` stops at 0) and `isKeyStamping`.
   pays each token in one transfer. Version 5 therefore refuses, in
   `create` and in each entry of `createBatch`, a total longer than 100 bytes
   (2^800 units or more, which only a token minted for the purpose can hold).
-  Version 4 accepts one when it is paid in two transfers; what such a vesting
-  still owes can then stay locked for good, booked as owed, so
-  `recoverSurplus` cannot return it either. Nobody else's money is touched.
-  On 23 Dec 2026 no such vesting existed on mainnet (the longest of its 12
-  totals was 11 bytes); version 4 can still take one until the upgrade, so
-  the runbook reads every total again before the vote's result is recorded.
+  Version 4 accepted one when it was paid in two transfers; what such a vesting
+  still owed could then stay locked for good, booked as owed, so
+  `recoverSurplus` could not return it either. Nobody else's money was touched.
+  Mainnet never took one: right after the upgrade of 23 Dec 2026 every total
+  was read again and the longest of the 12 was 11 bytes.
   Payouts of one token from several keys are merged, so a claim or a cancel
   of several vestings that large at once can still go above 100 bytes: the
   network refuses it whole, nothing is booked and each key still claims (or
