@@ -30,9 +30,10 @@ cd dapp && pnpm install && pnpm start-devnet
 Turn the hook on in every clone: it is off by default and it is the only thing on your machine that
 stops a wallet file (a PEM, a keystore) from being committed.
 
-The dev server answers your own machine only, at `https://localhost:3000`. To try the site on a phone
-on your network, start it with `pnpm start-devnet --host` and stop it when you are done: anyone on
-that network can read the source it serves.
+The dev server answers your own machine only, at `https://localhost:3000`. To reach it from another
+device (a phone on your network) or from outside a container, VM or WSL, start it with
+`pnpm start-devnet --host` and stop it when you are done: anyone on that network can read the source
+it serves.
 
 Before you push, run what CI runs for the parts you changed:
 
