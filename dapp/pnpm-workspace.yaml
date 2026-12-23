@@ -42,9 +42,11 @@ overrides:
   # polluted; the app's own dependency is raised in package.json) and
   # es-toolkit under WalletConnect's core (GHSA-mc5p-3gj7-h877, in a compat
   # template() that WalletConnect never calls). The axios override also locks
-  # the copy sdk-dapp and the native auth client ask for at 1.21.1: raise it
-  # with package.json's axios, or pnpm warns of unmet peers.
-  axios@>=1.7.6 <1.21.0: 1.21.1
+  # the copy sdk-dapp and the native auth client ask for: raise it with
+  # package.json's axios, or pnpm warns of unmet peers. Raised to 1.22.0 on
+  # 23 Dec 2026 (GHSA-26pv-57r2-4g6r, a baseURL of nothing but slashes, which
+  # the site never passes).
+  axios@>=1.7.6 <1.22.0: 1.22.0
   es-toolkit@>=1.26.0 <1.53.1: 1.53.2
   # 23 Dec 2026, from the full audit and Dependabot's first scan: the tools
   # that build and test the site (cross-spawn GHSA-ghv9-86vm-4v8m and two more,
