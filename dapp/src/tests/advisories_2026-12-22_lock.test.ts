@@ -9,27 +9,17 @@
 //    `compat` template() compiles attacker controlled options into code.
 //    WalletConnect never calls it. Fixed in 1.53.1.
 //  - domutils 3.2.2 under htmlparser2: GHSA-42h4-gpjh-8xhf and
-//    GHSA-67qx-9g9r-35qr, CPU and memory use on crafted documents. Fixed only
-//    in 4.1.0, a new major that is an ES module alone and needs domhandler 6,
-//    which htmlparser2 10 does not take. Its only way in is htmlparser2 under
-//    html-dom-parser, under html-react-parser, which sdk-dapp-ui's React
-//    output target needs for rendering on a server. An override of
-//    html-react-parser to 6 would lock a fixed domutils, but forces a major
-//    past the output target's declared ^5, for code the site never runs: both
-//    builds of this branch have no module of htmlparser2, domutils or
-//    html-dom-parser (checked on 23 Dec 2026).
+//    GHSA-67qx-9g9r-35qr, CPU and memory use on crafted documents. The audit
+//    passed over both until 24 Dec 2026, when the packages that brought it in
+//    left the tree: advisories_2026-12-24_unused_parsers.test.ts.
 //
 // Expected once fixed: axios and es-toolkit raised by overrides in
-// pnpm-workspace.yaml (axios also in package.json) and the audit told to pass
-// over those two domutils advisories and nothing else, for as long as a
-// domutils under 4.1.0 is locked.
+// pnpm-workspace.yaml (axios also in package.json).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const dapp = join(__dirname, '../..');
-const lock = readFileSync(join(dapp, 'pnpm-lock.yaml'), 'utf8');
-const workspace = readFileSync(join(dapp, 'pnpm-workspace.yaml'), 'utf8');
+const lock = readFileSync(join(__dirname, '../../pnpm-lock.yaml'), 'utf8');
 
 /** Every locked version of a package, as [major, minor, patch]. */
 const versionsOf = (name: string): number[][] =>
@@ -52,30 +42,6 @@ const unpatched = (name: string, min: number[]) => {
     .map((version) => version.join('.'));
 };
 
-/** The packages whose locked dependencies name `name`, from the snapshots. */
-const dependentsOf = (name: string): string[] => {
-  const snapshots = lock.slice(lock.indexOf('\nsnapshots:\n'));
-  return snapshots
-    .split(/\n(?=  \S)/)
-    .filter((block) => new RegExp(`^      ${name}: `, 'm').test(block))
-    .map((block) => block.trim().split(/\n/)[0].replace(/:$/, ''));
-};
-
-/** Every auditConfig setting of the workspace file, each with its lines. */
-const auditConfigs = (): string[] =>
-  [...workspace.matchAll(/^auditConfig:.*\n(?:(?: .*)?\n)*/gm)].map(
-    (match) => match[0]
-  );
-
-/** The two domutils advisories and nothing else. */
-const PASS_OVER = [
-  'auditConfig:',
-  '  ignoreGhsas:',
-  '    - GHSA-42h4-gpjh-8xhf',
-  '    - GHSA-67qx-9g9r-35qr',
-  ''
-].join('\n');
-
 describe('advisories of 22 Dec 2026 in the locked dependencies', () => {
   it('axios is at least 1.21.0 (GHSA-6746-99mh-37fc)', () => {
     expect(unpatched('axios', [1, 21, 0])).toEqual([]);
@@ -83,19 +49,5 @@ describe('advisories of 22 Dec 2026 in the locked dependencies', () => {
 
   it('es-toolkit is at least 1.53.1 (GHSA-mc5p-3gj7-h877)', () => {
     expect(unpatched('es-toolkit', [1, 53, 1])).toEqual([]);
-  });
-
-  it('the audit passes over the two domutils advisories alone and only while a domutils under 4.1.0 is locked', () => {
-    const old = unpatched('domutils', [4, 1, 0]).length > 0;
-    expect(auditConfigs()).toEqual(old ? [PASS_OVER] : []);
-  });
-
-  it('domutils comes in only through htmlparser2 under html-dom-parser, which the site never runs', () => {
-    expect(dependentsOf('domutils').map((key) => key.split('@')[0])).toEqual([
-      'htmlparser2'
-    ]);
-    expect(dependentsOf('htmlparser2').map((key) => key.split('@')[0])).toEqual(
-      ['html-dom-parser']
-    );
   });
 });
