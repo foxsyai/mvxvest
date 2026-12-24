@@ -51,8 +51,8 @@ overrides:
   # 23 Dec 2026, from the full audit and Dependabot's first scan: the tools
   # that build and test the site (cross-spawn GHSA-ghv9-86vm-4v8m and two more,
   # Windows only; js-yaml; browserslist and its data; brace-expansion;
-  # minimatch 10, raised to 11 as the newest typescript-estree and ts-morph
-  # take it) and semver 7, also under the Ledger devices package. The app's own
+  # minimatch 10, raised to 11 as the newest typescript-estree takes it) and
+  # semver 7, also under the Ledger devices package. The app's own
   # protobufjs is raised in package.json. Each is in
   # src/tests/advisories_2026-12-23_dev_lock.test.ts with what stays as it is.
   cross-spawn@>=7.0.0 <7.1.1: 7.1.2
@@ -67,19 +67,16 @@ overrides:
   # in a change of its own: with semver 7 at once, three versions would become
   # two, which scripts/ci/lockfile_versions.py reads as 7.7.3 going back.
   semver@>=6.0.0 <6.3.2: 6.3.2
-# `pnpm audit --prod --audit-level=high` gates CI and deploy.sh. What it may
-# pass over, each with no way into the bundle:
-# domutils 3.2.2 under htmlparser2 (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr,
-# 22 Dec 2026). Fixed only in domutils 4.1.0, an ES module alone that needs
-# domhandler 6. htmlparser2 10 takes domutils 3, html-dom-parser 5 takes
-# htmlparser2 10 and @stencil/react-output-target (in sdk-dapp-ui) asks for
-# html-react-parser ^5. An override of html-react-parser to 6 would lock
-# domutils 4.1, but it forces a major no package here declares, for code the
-# site never runs: it is there for sdk-dapp-ui's rendering on a server, and
-# the build has no trace of it. Take these lines out once a domutils of 4.1.0
-# or later is locked: src/tests/advisories_2026-12-22_lock.test.ts fails from
-# then until they go.
-auditConfig:
-  ignoreGhsas:
-    - GHSA-42h4-gpjh-8xhf
-    - GHSA-67qx-9g9r-35qr
+  # 24 Dec 2026: @stencil/react-output-target (in sdk-dapp-ui) asks for two
+  # packages the site never runs. html-react-parser belongs to its entry for
+  # rendering on a server and brings domutils 3 (GHSA-42h4-gpjh-8xhf and
+  # GHSA-67qx-9g9r-35qr, both high, with no fixed release it can take).
+  # ts-morph belongs to its code generator and brings a minimatch. sdk-dapp-ui
+  # imports the runtime entry alone, which needs neither:
+  # src/tests/advisories_2026-12-24_unused_parsers.test.ts holds it to that.
+  '@stencil/react-output-target>html-react-parser': '-'
+  '@stencil/react-output-target>ts-morph': '-'
+# `pnpm audit --prod --audit-level=high` gates CI and deploy.sh. Since 24 Dec
+# 2026 it passes over nothing. An exception would go here by its id
+# (auditConfig, ignoreGhsas), with the reason, only for an advisory with no way
+# into the bundle and no fixed release the tree can take.
